@@ -1,0 +1,1806 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rate Limiter LLD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --bg-soft:#f7f8fa; --bg-card:#ffffff; --text:#1f2328; --muted:#5b6471; --border:#e4e7ec;
+  --accent:#5b5bd6; --accent-soft:#eef0ff; --accent-text:#4343b8;
+  --code-bg:#f6f8fa; --code-text:#24292f;
+  --ok:#1a7f37; --ok-soft:#e8f6ec; --bad:#cf222e; --bad-soft:#fdecee;
+  --warn:#9a6700; --warn-soft:#fff6dd; --info-soft:#eaf3ff; --info:#0b5cad;
+  --tok-kw:#cf222e; --tok-str:#0a3069; --tok-fn:#8250df; --tok-com:#6e7781; --tok-num:#0550ae; --tok-cls:#953800; --tok-ann:#116329;
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.08);
+}
+.rlusers{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
+.rlu{border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);padding:9px 12px;transition:background .3s}
+.rlu.flash{background:var(--accent-soft)}
+.rlu-h{display:flex;justify-content:space-between;font-size:13px;font-weight:700;font-family:"JetBrains Mono",Consolas,monospace}
+.rlu-h .m{font-family:Inter,sans-serif;font-weight:500;color:var(--muted);font-size:12px}
+.tok{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 6px}
+.tok i{width:18px;height:18px;border-radius:50%;border:2px solid var(--accent);display:inline-block;box-sizing:border-box}
+.tok i.on{background:var(--accent)}
+.rlbar{height:12px;border-radius:99px;background:var(--border);overflow:hidden;margin:9px 0 7px}
+.rlbar b{display:block;height:100%;background:var(--accent);transition:width .2s}
+.rlsub{font-size:12px;color:var(--muted);font-family:"JetBrains Mono",Consolas,monospace;font-variant-ligatures:none}
+.ts{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+.ts span{font-family:"JetBrains Mono",Consolas,monospace;font-size:11px;padding:1px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent-text)}
+.hist{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px}
+.hist i{width:8px;height:14px;border-radius:2px;display:inline-block}
+.hist i.ok{background:var(--ok)}
+.hist i.no{background:var(--bad)}
+.rlempty{color:var(--muted);font-size:13px;text-align:center;padding:26px 10px;border:1px dashed var(--border);border-radius:10px}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115; --bg-soft:#151920; --bg-card:#171b22; --text:#e6e8eb; --muted:#9aa4b2; --border:#2a3039;
+    --accent:#8e8ff7; --accent-soft:#20223f; --accent-text:#b4b5ff;
+    --code-bg:#12161c; --code-text:#d6dbe1;
+    --ok:#4ac26b; --ok-soft:#12261a; --bad:#ff7b72; --bad-soft:#2d1517;
+    --warn:#e3b341; --warn-soft:#2a2210; --info-soft:#0f2136; --info:#79b8ff;
+    --tok-kw:#ff7b72; --tok-str:#a5d6ff; --tok-fn:#d2a8ff; --tok-com:#8b949e; --tok-num:#79c0ff; --tok-cls:#ffa657; --tok-ann:#7ee787;
+    --shadow:0 1px 2px rgba(0,0,0,.4);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115; --bg-soft:#151920; --bg-card:#171b22; --text:#e6e8eb; --muted:#9aa4b2; --border:#2a3039;
+  --accent:#8e8ff7; --accent-soft:#20223f; --accent-text:#b4b5ff;
+  --code-bg:#12161c; --code-text:#d6dbe1;
+  --ok:#4ac26b; --ok-soft:#12261a; --bad:#ff7b72; --bad-soft:#2d1517;
+  --warn:#e3b341; --warn-soft:#2a2210; --info-soft:#0f2136; --info:#79b8ff;
+  --tok-kw:#ff7b72; --tok-str:#a5d6ff; --tok-fn:#d2a8ff; --tok-com:#8b949e; --tok-num:#79c0ff; --tok-cls:#ffa657; --tok-ann:#7ee787;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent-text)}
+code,pre,.mono{font-family:"JetBrains Mono",Consolas,ui-monospace,monospace;font-variant-ligatures:none}
+:not(pre)>code{background:var(--code-bg);border:1px solid var(--border);padding:.08em .38em;border-radius:5px;font-size:.86em}
+
+/* top bar */
+.topbar{position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.topbar .brand{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.topbar .crumb{color:var(--muted);font-size:14px}
+.topbar .sp{flex:1}
+.btn{font:inherit;font-size:13px;font-weight:500;border:1px solid var(--border);background:var(--bg-card);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--accent);color:var(--accent-text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.08);color:#fff}
+.progress{position:fixed;top:56px;left:0;height:2px;background:var(--accent);width:0;z-index:21}
+
+/* layout */
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1440px;margin:0 auto}
+aside.toc{position:sticky;top:56px;height:calc(100vh - 56px);overflow:auto;padding:28px 12px 28px 20px;border-right:1px solid var(--border)}
+.toc h4{margin:0 0 10px 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.toc a{display:block;padding:6px 10px;border-radius:7px;font-size:14px;color:var(--muted);text-decoration:none;line-height:1.35}
+.toc a:hover{color:var(--text);background:var(--bg-soft)}
+.toc a.active{color:var(--accent-text);background:var(--accent-soft);font-weight:600}
+.toc .num{display:inline-block;width:22px;color:inherit;opacity:.7;font-variant-numeric:tabular-nums}
+main{padding:40px 48px 120px;min-width:0}
+main section{margin-bottom:64px}
+.prose{max-width:800px}
+h1{font-size:40px;line-height:1.15;letter-spacing:-.02em;margin:0 0 14px;font-weight:800}
+h2{font-size:28px;letter-spacing:-.01em;margin:0 0 16px;padding-top:8px;font-weight:750;line-height:1.25}
+h3{font-size:20px;margin:32px 0 10px;font-weight:700}
+h4{font-size:16px;margin:22px 0 6px}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 14px;padding-left:22px}
+li{margin:4px 0}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.pill{font-size:12.5px;font-weight:600;border-radius:999px;padding:3px 10px;border:1px solid var(--border);background:var(--bg-soft);color:var(--muted)}
+.pill.easy{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.lead{font-size:18px;color:var(--muted)}
+.secnum{color:var(--accent);margin-right:8px}
+
+/* callouts */
+.callout{border:1px solid var(--border);border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:14px 16px;margin:18px 0}
+.callout.tip{border-left-color:var(--ok);background:var(--ok-soft)}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.callout.info{border-left-color:var(--info);background:var(--info-soft)}
+.callout b.t{display:block;margin-bottom:4px}
+.callout p:last-child,.callout ul:last-child{margin-bottom:0}
+
+/* chat Q&A */
+.chat{display:flex;flex-direction:column;gap:10px;margin:18px 0 22px}
+.msg{display:flex;gap:10px;align-items:flex-start;max-width:760px}
+.msg .av{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff}
+.msg.c .av{background:#5b5bd6}.msg.i .av{background:#e8590c}
+.msg .bub{border:1px solid var(--border);background:var(--bg-card);border-radius:12px;padding:9px 14px;box-shadow:var(--shadow)}
+.msg.i .bub{background:var(--bg-soft)}
+.msg .who{font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:1px}
+
+/* cards & grids */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+.card{border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--bg-card);box-shadow:var(--shadow)}
+.card h4{margin:0 0 6px;display:flex;align-items:center;gap:8px}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.card .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+.tag.used{background:var(--ok-soft);color:var(--ok)}
+.tag.could{background:var(--info-soft);color:var(--info)}
+.tag.avoid{background:var(--bad-soft);color:var(--bad)}
+
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:14px 0 20px}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin:14px 0 20px}
+.tablewrap table{margin:0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--bg-soft);font-size:13px;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+
+/* nouns highlight */
+.noun{background:#fff1a8;color:#3d3200;border-radius:4px;padding:0 3px;font-weight:600}
+:root[data-theme="dark"] .noun{background:#4a3f0c;color:#ffe680}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .noun{background:#4a3f0c;color:#ffe680}}
+
+/* diagram frame */
+.figure{margin:20px 0 28px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--bg-card);box-shadow:var(--shadow)}
+.figure .fhead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg-soft);flex-wrap:wrap}
+.figure .fhead b{font-size:14px}
+.figure .fhead .sp{flex:1}
+.figure .canvas{background:#fbfbfc;overflow:auto}
+.figure .canvas svg{display:block;width:100%;height:auto;min-width:860px;margin:0 auto}
+#flowSvg{max-width:900px}
+.figure:fullscreen{border-radius:0;display:flex;flex-direction:column}
+.figure:fullscreen .canvas{flex:1}
+.figure:fullscreen .canvas svg{height:100%;min-width:0}
+.figure .cap{padding:10px 14px;font-size:13.5px;color:var(--muted);border-top:1px solid var(--border)}
+
+/* code */
+.code{position:relative;margin:14px 0 20px;border:1px solid var(--border);border-radius:12px;background:var(--code-bg);overflow:hidden}
+.code .chead{display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--muted);font-family:"JetBrains Mono",Consolas,monospace}
+.code .copy{font-size:12px;padding:3px 9px}
+pre{font-variant-ligatures:none;margin:0;padding:14px 16px;overflow:auto;font-size:13.3px;line-height:1.6;color:var(--code-text);tab-size:4}
+pre code{background:none;border:0;padding:0;font-size:inherit}
+.token.keyword,.token.boolean{color:var(--tok-kw)}
+.token.string,.token.char{color:var(--tok-str)}
+.token.function{color:var(--tok-fn)}
+.token.comment{color:var(--tok-com);font-style:italic}
+.token.number{color:var(--tok-num)}
+.token.class-name{color:var(--tok-cls)}
+.token.annotation,.token.punctuation.annotation{color:var(--tok-ann)}
+.token.operator{color:inherit}
+.why{font-size:14.5px;color:var(--muted);border-left:3px solid var(--border);padding:2px 0 2px 12px;margin:-6px 0 22px}
+
+/* serpentine mini grid */
+.serp{display:grid;grid-template-columns:repeat(4,44px);gap:4px;margin:10px 0}
+.serp div{height:44px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--bg-soft);border:1px solid var(--border)}
+.serp div.r{background:var(--accent-soft);color:var(--accent-text)}
+.serpwrap{display:flex;gap:28px;align-items:center;flex-wrap:wrap;margin:10px 0 18px}
+
+/* simulator */
+.sim{display:grid;grid-template-columns:minmax(0,520px) minmax(0,1fr);gap:22px;margin:16px 0 22px;align-items:start}
+.board{position:relative;aspect-ratio:1;width:100%;display:grid;grid-template-columns:repeat(10,1fr);border:2px solid var(--border);border-radius:12px;overflow:hidden;user-select:none}
+.board .cell{position:relative;font-size:10px;font-weight:600;color:#56606c;padding:2px 4px;border-right:1px solid rgba(0,0,0,.04);border-bottom:1px solid rgba(0,0,0,.04)}
+.board .cell.a{background:#f4f1ff}.board .cell.b{background:#ffffff}
+.board .cell.last{background:#fff4c2}
+.board .cell.flash{outline:3px solid #f59f00;outline-offset:-3px}
+.board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.token-p{position:absolute;width:5.2%;aspect-ratio:1;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);transform:translate(-50%,-50%);transition:left .45s ease,top .45s ease;z-index:3;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:800}
+.simside{display:flex;flex-direction:column;gap:12px}
+.simctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.die{font-size:44px;line-height:1;width:58px;height:58px;display:grid;place-items:center;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+.die.spin{animation:spin .35s ease}
+@keyframes spin{from{transform:rotate(-180deg) scale(.6)}to{transform:none}}
+.queue{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
+.queue .q{padding:3px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:12px}
+.queue .q.front{outline:2px solid var(--text);outline-offset:1px}
+.log{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);font-size:13px}
+.log li{padding:7px 11px;border-bottom:1px solid var(--border);margin:0}
+.log li:first-child{background:var(--bg-card)}
+.log .call{font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:var(--muted);display:block}
+select{font:inherit;font-size:13px;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:var(--text)}
+
+/* exercises */
+details{border:1px solid var(--border);border-radius:10px;margin:10px 0;background:var(--bg-card)}
+details>summary{cursor:pointer;padding:10px 14px;font-weight:600;font-size:14.5px;list-style:none;display:flex;gap:8px;align-items:center}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸";color:var(--accent);transition:transform .15s}
+details[open]>summary::before{transform:rotate(90deg)}
+details>.body{padding:0 14px 12px}
+.ex{border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin:16px 0;background:var(--bg-card);box-shadow:var(--shadow)}
+.ex h4{margin:0 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lvl{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+.lvl.e{background:var(--ok-soft);color:var(--ok)}.lvl.m{background:var(--warn-soft);color:var(--warn)}.lvl.h{background:var(--bad-soft);color:var(--bad)}
+
+/* quiz */
+.quiz{counter-reset:q}
+.qbox{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:12px 0;background:var(--bg-card)}
+.qbox .qq{font-weight:600;margin-bottom:8px}
+.qbox .opts{display:grid;gap:6px}
+.qbox button.opt{font:inherit;font-size:14.5px;text-align:left;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-soft);color:var(--text);cursor:pointer}
+.qbox button.opt:hover:not(:disabled){border-color:var(--accent)}
+.qbox button.opt.right{background:var(--ok-soft);border-color:var(--ok);color:var(--ok);font-weight:600}
+.qbox button.opt.wrong{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.qbox .exp{display:none;margin-top:8px;font-size:14px;color:var(--muted)}
+.qbox.done .exp{display:block}
+.score{font-weight:700;color:var(--accent-text)}
+
+/* checklist */
+.check{list-style:none;padding:0}
+.check li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px dashed var(--border)}
+.check input{margin-top:6px;accent-color:var(--accent);width:16px;height:16px}
+
+/* cheat sheet */
+.tldr{font-size:18px;line-height:1.6;border-radius:14px;padding:18px 22px;background:var(--accent-soft);border:1px solid var(--border);margin:6px 0 30px}
+.tldr-k{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text);margin-bottom:4px}
+.tl{margin:0 0 10px}
+.tl-step{display:grid;grid-template-columns:40px minmax(0,1fr);gap:16px;position:relative;padding-bottom:26px}
+.tl-step::before{content:"";position:absolute;left:19px;top:42px;bottom:2px;width:2px;background:var(--border)}
+.tl-step:last-child::before{display:none}
+.tl-dot{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#1f2328;border:2px solid}
+.tl-body{min-width:0}
+.tl-body h4{margin:7px 0 8px;font-size:17px}
+.say{margin:0;font-size:15.5px}
+.bucket{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;font-size:15px}
+.bucket .bk{font-weight:700;color:var(--accent-text)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:14px;font-weight:600;padding:4px 12px;border-radius:999px;background:var(--bg-soft);border:1px solid var(--border)}
+.chip.hl{background:var(--accent-soft);color:var(--accent-text)}
+pre.tree{font-variant-ligatures:none;margin:0;padding:14px 16px;border-radius:12px;background:var(--code-bg);border:1px solid var(--border);font-size:13.5px;line-height:1.6;overflow:auto}
+.tree .tc{color:var(--tok-com)}
+#revSvg{min-width:0 !important}
+table.traps td:first-child{font-weight:600;width:45%}
+.term{display:block;font-size:12.5px;color:var(--muted)}
+.warm{list-style:none;counter-reset:w;padding:0;margin:8px 0 0}
+.warm li{counter-increment:w;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;margin:0 0 8px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+.warm li::before{content:counter(w);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--accent-soft);color:var(--accent-text)}
+.warm li a{font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+td b{white-space:nowrap}
+.pat{display:grid;gap:8px;margin:10px 0 20px;font-size:15px}
+.pat .tag{display:inline-block;width:64px;text-align:center;margin-right:10px;font-size:11px;font-weight:700;padding:2px 0;border-radius:999px;text-transform:uppercase}
+.fc-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fc{font:inherit;text-align:left;cursor:pointer;min-height:112px;padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-card);color:var(--text);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;transition:border-color .15s}
+.fc:hover{border-color:var(--accent)}
+.fc .q{font-weight:600;font-size:15px}
+.fc .q::after{content:"tap to reveal";display:block;margin-top:6px;font-weight:500;font-size:12px;color:var(--muted)}
+.fc .a{display:none;font-size:14.5px;color:var(--text);border-top:1px dashed var(--border);padding-top:8px}
+.fc.open{border-color:var(--ok);background:var(--ok-soft)}
+.fc.open .q::after{display:none}
+.fc.open .a{display:block}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--border);padding-top:16px;margin-top:40px}
+
+/* code explorer */
+.ide{--i-bg:#1e1f22;--i-side:#191a1d;--i-bd:#2e3036;--i-tx:#d5d8dd;--i-mu:#868a91;--i-hl:#2b2d33;
+  display:grid;grid-template-columns:240px minmax(0,1fr);border:1px solid var(--i-bd);border-radius:14px;overflow:hidden;background:var(--i-bg);color:var(--i-tx);margin:18px 0 24px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.ide:fullscreen{border-radius:0;height:100vh}
+.ide-side{background:var(--i-side);border-right:1px solid var(--i-bd);padding:14px 10px;min-width:0}
+.ide-lang{border:1px solid var(--i-bd);border-radius:9px;padding:8px 12px;font-weight:700;font-size:14px;margin-bottom:14px}
+.ide-files{font-weight:700;font-size:14px;padding:4px 6px 10px;border-bottom:1px solid var(--i-bd);margin-bottom:8px}
+.ide-cnt{font-size:11px;background:var(--i-hl);border-radius:999px;padding:1px 8px;margin-left:4px;color:var(--i-mu)}
+.ide-tree{font-size:13.5px}
+.ide-row{display:flex;align-items:center;gap:6px;width:100%;font:inherit;font-size:13.5px;color:var(--i-tx);background:none;border:0;border-radius:7px;padding:5px 8px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ide-row:hover{background:var(--i-hl)}
+.ide-row.on{background:#1f3a2c;color:#5fd38d}
+.ide-row .car{display:inline-block;width:10px;color:var(--i-mu);transition:transform .15s}
+.ide-row.open .car{transform:rotate(90deg)}
+.ide-row .mb{margin-left:auto;font-size:10px;font-weight:800;color:#5fd38d;background:#1f3a2c;border:1px solid #2f5a42;border-radius:5px;padding:0 5px}
+.ide-kids{padding-left:14px}
+.ide-kids[hidden]{display:none}
+.ide-main{display:flex;flex-direction:column;min-width:0}
+.ide-head{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--i-bd)}
+.ide-head b{font-size:15px}
+.ide-fico{color:#5fd38d;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-weight:700}
+.ide-badge{font-size:10px;font-weight:800;color:#5fd38d;background:#1f3a2c;border:1px solid #2f5a42;border-radius:5px;padding:1px 6px}
+.ide-head .sp,.ide-foot .sp{flex:1}
+.ide-ib{background:none;border:1px solid transparent;color:var(--i-mu);font-size:16px;width:32px;height:30px;border-radius:7px;cursor:pointer}
+.ide-ib:hover{border-color:var(--i-bd);color:var(--i-tx)}
+.ide-tabs{display:flex;overflow-x:auto;background:var(--i-side);border-bottom:1px solid var(--i-bd);min-height:36px}
+.ide-tab{display:flex;align-items:center;gap:8px;font:inherit;font-size:13px;color:var(--i-mu);background:none;border:0;border-right:1px solid var(--i-bd);padding:8px 12px;cursor:pointer;white-space:nowrap}
+.ide-tab.on{color:var(--i-tx);background:var(--i-bg);box-shadow:inset 0 2px 0 #5fd38d}
+.ide-tab .x{opacity:.5;font-size:12px}.ide-tab .x:hover{opacity:1}
+.ide-code{display:flex;overflow:auto;height:480px;font-family:"JetBrains Mono",Consolas,monospace;font-size:13.5px;line-height:1.65;font-variant-ligatures:none}
+.ide:fullscreen .ide-code{height:auto;flex:1}
+.ide-gutter{position:sticky;left:0;flex:none;text-align:right;padding:12px 14px 12px 12px;color:#5c6068;background:var(--i-bg);border-right:1px solid var(--i-bd);user-select:none;white-space:pre}
+.ide-code pre{margin:0;padding:12px 18px;overflow:visible;color:var(--i-tx);font-size:inherit;line-height:inherit;flex:1}
+.ide .token.keyword,.ide .token.boolean{color:#cf8e6d}
+.ide .token.string{color:#6aab73}
+.ide .token.function{color:#56a8f5}
+.ide .token.comment{color:#7a7e85}
+.ide .token.number{color:#2aacb8}
+.ide .token.class-name{color:#d5d8dd}
+.ide .token.annotation,.ide .token.punctuation.annotation{color:#b3ae60}
+.ide .token.punctuation,.ide .token.operator{color:#bcbec4}
+.ide-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--i-bd)}
+.ide-otab{font:inherit;font-size:13px;background:none;border:0;color:var(--i-mu);cursor:pointer;padding:4px 8px;border-radius:6px}
+.ide-otab.on{color:var(--i-tx);background:var(--i-hl)}
+.ide-run{font:inherit;font-size:14px;font-weight:700;background:#22a85a;color:#fff;border:0;border-radius:9px;padding:8px 18px;cursor:pointer}
+.ide-run:hover{background:#27bd66}
+.ide-out{border-top:1px solid var(--i-bd);background:#141517}
+.ide-out[hidden]{display:none}
+.ide-outnote{font-size:12px;color:var(--i-mu);padding:8px 14px;border-bottom:1px solid var(--i-bd)}
+.ide-outnote code{background:var(--i-hl);border-color:var(--i-bd);color:var(--i-tx)}
+.ide-out pre{margin:0;max-height:360px;overflow:auto;padding:12px 16px;font-size:12.5px;line-height:1.5;color:#c9ccd1;white-space:pre}
+@media (max-width:760px){
+  .ide{grid-template-columns:1fr}
+  .ide-side{border-right:0;border-bottom:1px solid var(--i-bd)}
+  .ide-tree{max-height:200px;overflow:auto}
+  .ide-code{height:380px}
+}
+.pill.med{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+/* rate limiter simulator */
+.csim{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:22px;margin:16px 0 22px;align-items:start}
+.fs-left{border:1px solid var(--border);border-radius:12px;background:var(--bg-card);overflow:hidden}
+.fs-head{font-size:13px;font-weight:700;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--bg-soft);display:flex;justify-content:space-between;gap:8px}
+.fs-head span{font-family:"JetBrains Mono",Consolas,monospace;font-weight:500;color:var(--accent-text)}
+.simctl label{font-size:13px;font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.fs-cmd{display:flex;gap:8px;align-items:center}
+.fs-prompt{font-family:"JetBrains Mono",Consolas,monospace;font-weight:700;color:var(--accent)}
+.fs-cmd input{flex:1;min-width:0;font:inherit;font-family:"JetBrains Mono",Consolas,monospace;font-variant-ligatures:none;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:var(--text)}
+.fs-ex{display:flex;flex-wrap:wrap;gap:6px}
+.fs-ex .btn{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;padding:4px 9px}
+.log .fs-c{font-family:"JetBrains Mono",Consolas,monospace;font-weight:700;font-size:12.5px;display:block}
+.log .fs-o{margin:3px 0 2px;padding:0;background:none;border:0;font-size:12.5px;white-space:pre-wrap;font-variant-ligatures:none;color:var(--text)}
+#cLog{max-height:340px}
+#cLog .call{overflow-wrap:anywhere}
+.mobile-toc{display:none}
+@media (max-width:1000px){
+  .layout{grid-template-columns:1fr}
+  aside.toc{display:none}
+  main{padding:24px 16px 80px}
+  .mobile-toc{display:block;margin-bottom:20px}
+  .sim,.csim{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  h1{font-size:30px} h2{font-size:23px}
+  .grid2,.grid3,.fc-grid,.bucket{grid-template-columns:1fr}
+  .warm li{grid-template-columns:34px minmax(0,1fr)}
+  .warm li a{grid-column:2}
+  .topbar .crumb{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a class="brand" href="../index.html">🚦 LLD Walkthroughs</a>
+  <div class="crumb">/ <a href="../index.html?level=medium">Medium</a> / Rate Limiter</div>
+  <div class="sp"></div>
+  <button class="btn" id="themeBtn" type="button" aria-label="Toggle theme">◐ Theme</button>
+</div>
+<div class="progress" id="progress"></div>
+
+<div class="layout">
+<aside class="toc" id="toc">
+  <h4>On this page</h4>
+  <a href="#overview"><span class="num">0</span>The problem &amp; flow</a>
+  <a href="#warmup"><span class="num">▶</span>Try it first</a>
+  <a href="#requirements"><span class="num">1</span>Requirement gathering</a>
+  <a href="#entities"><span class="num">2</span>Core entities + breakdown</a>
+  <a href="#classes"><span class="num">3</span>Class diagram</a>
+  <a href="#flow"><span class="num">4</span>allowRequest flow</a>
+  <a href="#code"><span class="num">5</span>Working code</a>
+  <a href="#try"><span class="num">6</span>Run and Test</a>
+  <a href="#patterns"><span class="num">7</span>Design patterns</a>
+  <a href="#similar"><span class="num">8</span>Similar problems</a>
+  <a href="#recap"><span class="num">9</span>Revision cheat sheet</a>
+</aside>
+
+<main>
+<details class="mobile-toc"><summary>Contents</summary><div class="body" id="mtoc"></div></details>
+
+
+<!-- ============ 0. OVERVIEW ============ -->
+<section id="overview">
+<div class="prose">
+  <h1>Design a Rate Limiter</h1>
+  <div class="meta">
+    <span class="pill med">Medium</span>
+    <span class="pill">Java</span>
+    <span class="pill">~25 min read</span>
+    <span class="pill">Code: <code>org.nailyourinterview.lld.rate_limiter</code></span>
+  </div>
+  <p class="lead">Limit how many requests each user can send in a time window. FREE users get 10 requests per minute; PREMIUM users get 100. The limiter blocks extra requests. Many request threads call it at the same time.</p>
+  <p>The question tests three decisions. <b>Which algorithm?</b> Token bucket, fixed window or sliding window log. Each one trades memory, accuracy and burst behaviour. <b>How do you switch the algorithm?</b> Each algorithm is a subclass of <code>RateLimiter</code> — the <b>Strategy</b> pattern. A factory builds it from an enum, and the service maps each user tier to one limiter. <b>How do you stay correct under many threads?</b> <code>ConcurrentHashMap.compute()</code> locks one user's entry, so “read, decide, write” for that user is one atomic step.</p>
+  <p>Every LLD answer follows the same 5 steps. Requirement gathering splits into 3 buckets: <b>extensibility</b>, <b>dynamic input</b> and <b>high traffic</b>. Click a step to jump to it.</p>
+</div>
+<div class="figure" id="figSteps">
+  <div class="fhead"><b>LLD interview flow — applied to a Rate Limiter</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figSteps">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="stepsSvg" data-name="lld-interview-flow.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="stepsSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-label="LLD interview flow"></svg></div>
+</div>
+</section>
+
+
+<!-- ============ WARM-UP ============ -->
+<section id="warmup">
+<div class="prose">
+  <h2><span class="secnum">▶</span>Try it first</h2>
+  <p>Before you read the solution, spend 10–15 minutes on your own. Use paper. A wrong first attempt is fine — it makes the answer stick when you read it.</p>
+  <h3>Step 0 · Use the limiter</h3>
+  <p>This panel runs a JavaScript copy of the three Java limiters on a fake clock. Start with <b>Token bucket</b>, 10 per 60 s (the FREE tier). Click <code>burst 10</code>, <code>req</code>, <code>tick 5s</code>, <code>req</code>, <code>tick 1s</code>, <code>req</code>. Why does the last one pass? Then pick <b>Fixed window</b>, limit 3, window 10 s. Click <code>tick 9s</code>, <code>burst 3</code>, <code>tick 1s</code>, <code>burst 3</code>. How many passed in one second? Last, tick <b>Replay the Java bugs</b> and try Fixed window again with <code>burst 3</code>, <code>tick 60s</code>, <code>req</code>. The grey line under each entry shows the Java call.</p>
+</div>
+
+<div class="csim">
+  <div class="fs-left">
+    <div class="fs-head">Limiter <span id="rInfo"></span></div>
+    <div class="rlusers" id="rUsers"></div>
+  </div>
+  <div class="simside">
+    <div class="simctl">
+      <label>Algorithm <select id="rAlgo"><option value="TOKEN_BUCKET">Token bucket</option><option value="FIXED_WINDOW">Fixed window</option><option value="SLIDING_WINDOW_LOG">Sliding window log</option></select></label>
+      <label>Limit <select id="rMax"><option>3</option><option>5</option><option selected>10</option><option>100</option></select></label>
+      <label>Window <select id="rWin"><option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>60 s</option></select></label>
+      <label><input type="checkbox" id="rBug"> Replay the Java bugs</label>
+    </div>
+    <div style="color:var(--muted);font-size:13px;margin-top:-6px">A change resets the limiter. Time moves only when you <code>tick</code>.</div>
+    <form class="fs-cmd" id="rForm" autocomplete="off">
+      <span class="fs-prompt">&gt;</span>
+      <input type="text" id="rIn" spellcheck="false" placeholder="req · req user2 · burst 5 · tick 6s · help" aria-label="Command">
+      <button class="btn primary" type="submit">Run</button>
+    </form>
+    <div class="fs-ex" id="rEx">
+      <button class="btn" type="button">burst 10</button>
+      <button class="btn" type="button">req</button>
+      <button class="btn" type="button">tick 1s</button>
+      <button class="btn" type="button">tick 5s</button>
+      <button class="btn" type="button">tick 9s</button>
+      <button class="btn" type="button">tick 60s</button>
+      <button class="btn" type="button">burst 3</button>
+      <button class="btn" type="button">req user2</button>
+      <button class="btn" type="button">help</button>
+      <button class="btn" type="button">reset</button>
+    </div>
+    <ul class="log" id="rLog"></ul>
+  </div>
+</div>
+
+<div class="prose">
+  <h3>Now design it yourself</h3>
+  <ol class="warm">
+    <li><span><b>Questions.</b> Write 5 questions you would ask the interviewer.</span><a href="#requirements">compare → 1.1</a></li>
+    <li><span><b>Entities.</b> List the classes. Which state is per tier, and which is per user?</span><a href="#entities">compare → 2</a></li>
+    <li><span><b>Token bucket.</b> 10 per 60 s. A user sends 10 requests at t=0, then one at t=5, t=6 and t=13. Which of the last three pass?</span><a href="#code">compare → 5.3</a></li>
+    <li><span><b>Fixed window.</b> 3 per 10 s. A user sends 3 requests at t=9 and 3 at t=10. How many pass? Why is that a problem?</span><a href="#code">compare → 5.4</a></li>
+    <li><span><b>Threads.</b> 20 threads send a request for one FREE user at the same instant. How do you make sure exactly 10 pass?</span><a href="#hightraffic">compare → 1.5</a></li>
+  </ol>
+</div>
+</section>
+
+
+<!-- ============ 1. REQUIREMENTS ============ -->
+<section id="requirements">
+<div class="prose">
+  <h2><span class="secnum">1</span>Requirement gathering</h2>
+  <p>Do not start with code. Ask questions first. Each answer removes a guess. Then sort the answers into 4 buckets: <b>core</b>, <b>extensibility</b>, <b>dynamic input</b> and <b>high traffic</b>.</p>
+
+  <h3>1.1 Ask questions</h3>
+  <div class="chat">
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>What do we limit by — user, IP address or API key?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>By user ID. Each user has a tier.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>What are the limits?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>FREE: 10 requests per minute. PREMIUM: 100 per minute. More tiers may come.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Which algorithm do you want?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Your choice. We want to try several and pick one per tier.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Is a burst OK? For example, all 10 requests in the first second.</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Yes, up to the limit. The average rate must hold.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>What happens to a blocked request? Do we queue it?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>No queue. <code>allowRequest</code> returns <code>false</code>; the API layer returns HTTP 429.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Many threads? Many servers?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Many threads in one process. Many servers is a follow-up.</div></div>
+  </div>
+
+  <h3>1.2 Core functional requirements</h3>
+  <ul>
+    <li><code>allowRequest(user)</code> returns <code>true</code> (allowed) or <code>false</code> (blocked).</li>
+    <li>Each user has an own quota. One user never uses up another user's quota.</li>
+    <li>A limit is <code>maxRequests</code> in <code>windowInSeconds</code> (<code>RateLimitConfig</code>), set per tier.</li>
+    <li>Algorithms: <b>token bucket</b>, <b>fixed window</b>, <b>sliding window log</b>. One algorithm per tier.</li>
+    <li>A blocked request uses no quota: no token taken, no count added, no timestamp logged.</li>
+    <li>Thread-safe: N threads for one user never get more than the limit.</li>
+    <li>A tier with no limiter is an error (<code>IllegalArgumentException</code>).</li>
+  </ul>
+
+  <h3 id="extensibility">1.3 Extensibility (new features)</h3>
+  <p>Ask: <i>“Which features may come next?”</i> You do not build them now. You make sure each one is an <b>addition</b>, not a rewrite. For each feature, name the class that changes and the pattern that keeps the change small.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Follow-up question</th><th>What changes</th><th>Pattern / idea</th></tr></thead>
+    <tbody>
+      <tr><td>New algorithm (leaky bucket, sliding window counter)</td><td>New <code>RateLimiter</code> subclass and one factory case. The enum values already exist. The service does not change.</td><td>Strategy + Simple Factory</td></tr>
+      <tr><td>New tier (ENTERPRISE)</td><td>One enum value. Today you also edit the service constructor; better: pass a <code>Map&lt;UserTier, (type, config)&gt;</code> loaded from config</td><td>Config-driven registry</td></tr>
+      <tr><td>Limit per endpoint or per API key</td><td>Key becomes <code>userId + ":" + endpoint</code>, or one limiter per endpoint</td><td>Composite key</td></tr>
+      <tr><td>Two limits at once (10 per second <i>and</i> 1000 per hour)</td><td>A <code>CompositeRateLimiter</code> asks each child. Take quota only if all children allow</td><td>Composite</td></tr>
+      <tr><td>Tell the client when to retry</td><td>Return a <code>RateLimitResult(allowed, remaining, retryAfter)</code> instead of a <code>boolean</code>; the API sets <code>Retry-After</code></td><td>Value object</td></tr>
+      <tr><td>Metrics, alerts on abuse</td><td>A listener hears each blocked request</td><td>Observer</td></tr>
+      <tr><td>Change limits at runtime</td><td>Keep the config in a <code>volatile</code> field or <code>AtomicReference</code>; the limiter reads it on each call</td><td>—</td></tr>
+      <tr><td>Many servers share one limit</td><td>New subclass that keeps state in Redis (<code>INCR</code> + <code>EXPIRE</code>, or a Lua script)</td><td>Strategy</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>1.4 Dynamic (user input)</h3>
+  <p>What comes in at runtime, and what is fixed today:</p>
+  <ul>
+    <li>Per call: the <code>User</code> — <code>new User("user1", UserTier.FREE)</code>. The service reads the tier and the ID.</li>
+    <li>Per tier: <code>RateLimitType</code> + <code>RateLimitConfig(maxRequests, windowInSeconds)</code>. The service <b>hard-codes</b> them in its constructor: FREE → token bucket 10/60, PREMIUM → fixed window 100/60. Pass them in instead.</li>
+    <li>Time: each limiter calls <code>System.currentTimeMillis()</code>. An injected <code>Clock</code> would let tests move time without <code>Thread.sleep</code>.</li>
+  </ul>
+  <div class="callout warn"><b class="t">Validate the input</b>The code does not validate yet. Add the checks at the boundary. <code>RateLimitConfig</code>: <code>maxRequests &gt; 0</code> and <code>windowInSeconds &gt; 0</code> — a window of 0 makes <code>FixedWindowRateLimiter</code> divide by zero (<code>ArithmeticException</code>) on the first request. <code>allowRequest</code>: refuse a <code>null</code> user, ID or tier with a clear <code>IllegalArgumentException</code>, not a <code>NullPointerException</code> deep inside. The factory already refuses an algorithm it cannot build.</div>
+
+  <h3 id="hightraffic">1.5 High traffic (concurrency)</h3>
+  <p><b>Needed.</b> A rate limiter sits in front of every request, so many threads call it at once — often for the same user. Say these points in order:</p>
+  <ul>
+    <li><b>Check-then-act race.</b> “Read count, compare with max, write count + 1” in three steps lets two threads both read 9 and both pass. The read, the decision and the write must be one atomic step per user.</li>
+    <li><b>Per-user lock with <code>compute()</code></b> (what the code does). <code>ConcurrentHashMap.compute(userId, fn)</code> runs <code>fn</code> while it holds the lock for that key. Other users run in parallel. The run in §6 starts 20 threads at a <code>CyclicBarrier</code> for one FREE user: exactly 10 are ALLOWED.</li>
+    <li><b>Why <code>AtomicBoolean</code>?</b> A lambda can only capture effectively final variables, so the result leaves the lambda in a holder. It is not there for atomicity — <code>compute</code> runs the lambda in the calling thread.</li>
+    <li><b>Keep the lambda small.</b> No I/O, no <code>compute</code> on the same map (Java throws <code>IllegalStateException</code> for a recursive update). Write other state only if it is safe: <code>FixedWindowRateLimiter</code> writes a plain <code>HashMap</code> inside the lambda, and the lock covers one key only — two users can write that <code>HashMap</code> at once.</li>
+    <li><b>Not <code>synchronized allowRequest</code>.</b> One lock for all users makes every request wait in one line.</li>
+    <li><b>Memory.</b> Each map keeps one entry per user forever. With millions of users, evict idle users (Caffeine <code>expireAfterAccess</code>, or a sweeper).</li>
+    <li><b>Many servers.</b> A local limit on N servers lets N × the limit through. Keep the counters in Redis (<code>INCR</code> + <code>EXPIRE</code> for a fixed window, a sorted set for a log, a Lua script for a token bucket), or route each user to one server. That is HLD territory.</li>
+  </ul>
+
+  <h3>1.6 Non-functional requirements</h3>
+  <ul>
+    <li><b>Fast</b> — O(1) per call for token bucket and fixed window; amortized O(1) for the log.</li>
+    <li><b>Accurate</b> — never more than the limit in a window (fixed window allows 2× at an edge).</li>
+    <li><b>Fair</b> — each user has an own quota.</li>
+    <li><b>Thread-safe</b> — the limit holds under many threads.</li>
+    <li><b>Bounded memory</b> — O(1) per user, except the log: O(maxRequests) per user.</li>
+    <li><b>Extensible</b> — a new algorithm is one new class.</li>
+  </ul>
+  <div class="callout tip"><b class="t">Interview tip</b>Say early: “The service picks a limiter by tier. The limiter keeps state per user. The algorithm is a Strategy.” Draw <code>RateLimiterService → RateLimiter ← TokenBucket | FixedWindow | SlidingWindowLog</code> first. Then compare the three algorithms in one table: memory, accuracy, bursts.</div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Algorithm</th><th>State per user</th><th>Bursts</th><th>Accuracy</th><th>Memory</th></tr></thead>
+    <tbody>
+      <tr><td><b>Token bucket</b> (FREE)</td><td>tokens, last refill time</td><td>Yes, up to <code>max</code></td><td>Average rate holds</td><td>O(1)</td></tr>
+      <tr><td><b>Fixed window</b> (PREMIUM)</td><td>count, window ID</td><td>2× at a window edge</td><td>Rough</td><td>O(1)</td></tr>
+      <tr><td><b>Sliding window log</b></td><td>queue of timestamps</td><td>No</td><td>Exact</td><td>O(max)</td></tr>
+      <tr><td>Sliding window counter <span style="color:var(--muted)">(would add)</span></td><td>2 counts, window ID</td><td>Small</td><td>Close to exact</td><td>O(1)</td></tr>
+      <tr><td>Leaky bucket <span style="color:var(--muted)">(would add)</span></td><td>queue level, last leak time</td><td>No — smooth output</td><td>Exact rate</td><td>O(1)</td></tr>
+    </tbody>
+  </table></div>
+</div>
+</section>
+
+
+<!-- ============ 2. ENTITIES ============ -->
+<section id="entities">
+<div class="prose">
+  <h2><span class="secnum">2</span>Core entities + breakdown</h2>
+  <p>Read the requirements again. Underline the nouns. Most nouns become classes. Verbs become methods.</p>
+  <div class="callout">
+    A <span class="noun">user</span> with a <span class="noun">tier</span> sends a request. The <span class="noun">rate limiter service</span> finds the <span class="noun">rate limiter</span> for that tier. Each limiter runs one <span class="noun">algorithm</span> — <span class="noun">token bucket</span>, <span class="noun">fixed window</span> or <span class="noun">sliding window log</span> — with a <span class="noun">config</span>: <span class="noun">max requests</span> per <span class="noun">window</span>. It keeps state per user: <span class="noun">tokens</span>, a <span class="noun">counter</span> or a <span class="noun">log</span> of timestamps. It <i>allows</i> or <i>blocks</i> the request.
+  </div>
+  <p>“Request” is not a class — it is a method call. “Tokens”, “counter” and “log” are per-user maps inside each limiter. “Algorithm” changes per tier, so it is an abstract class with one subclass per algorithm, and an enum names it for the factory. “Max requests” and “window” are the two fields of the config.</p>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>Entity</th><th>Type</th><th>Responsibility</th></tr></thead>
+    <tbody>
+      <tr><td><b>RateLimiterService</b></td><td>Service / Facade</td><td>The one entry point: <code>allowRequest(user)</code>. Maps <code>UserTier → RateLimiter</code>. Builds the limiters at startup.</td></tr>
+      <tr><td><b>RateLimiter</b></td><td>Abstract class (Strategy)</td><td><code>allowRequest(userId)</code>. Holds <code>config</code> and <code>type</code>.</td></tr>
+      <tr><td><b>TokenBucketRateLimiter</b></td><td>Strategy</td><td>Tokens + last refill time per user. One token returns every <code>window / max</code> seconds. Bursts up to <code>max</code>.</td></tr>
+      <tr><td><b>FixedWindowRateLimiter</b></td><td>Strategy</td><td>Count + window ID per user. The count resets when a new window starts.</td></tr>
+      <tr><td><b>SlidingWindowLogRateLimiter</b></td><td>Strategy</td><td>A queue of timestamps per user. Drops the old ones, then counts.</td></tr>
+      <tr><td><b>RateLimiterFactory</b></td><td>Simple factory</td><td><code>RateLimitType</code> + config → limiter.</td></tr>
+      <tr><td><b>RateLimitConfig</b></td><td>Value object</td><td><code>maxRequests</code>, <code>windowInSeconds</code>.</td></tr>
+      <tr><td><b>User</b></td><td>Model</td><td><code>userId</code>, <code>tier</code>.</td></tr>
+      <tr><td><b>UserTier</b> / <b>RateLimitType</b></td><td>Enums</td><td>FREE · PREMIUM / TOKEN_BUCKET · FIXED_WINDOW · SLIDING_WINDOW_LOG (+ LEAKY_BUCKET, SLIDING_WINDOW_COUNTER, not built).</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout warn"><b class="t">Common mistake</b>One <code>RateLimiter</code> class with <code>if (type == TOKEN_BUCKET) … else if …</code>. Every new algorithm edits it, and its fields mix. A second mistake: a new limiter object per request — then nothing remembers the last request. A third: one global counter for all users. The limiter lives per <b>tier</b>; its state lives per <b>user</b>, inside it.</div>
+</div>
+</section>
+
+
+<!-- ============ 3. CLASSES ============ -->
+<section id="classes">
+<div class="prose">
+  <h2><span class="secnum">3</span>Class diagram</h2>
+  <p>Read it from the top: <b>RateLimiterService</b> uses a <b>User</b>, uses the <b>RateLimiterFactory</b>, and has many <b>RateLimiters</b> (one per tier). At the bottom, <b>TokenBucket</b>, <b>FixedWindow</b> and <b>SlidingWindowLog</b> are RateLimiters. Each RateLimiter has a <b>RateLimitConfig</b>.</p>
+</div>
+
+<div class="figure" id="figClass">
+  <div class="fhead"><b>Class diagram</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figClass">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="classSvg" data-name="rate-limiter-class-diagram.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="classSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1110" role="img" aria-label="Class diagram of the rate limiter"></svg></div>
+  <div class="cap">Read each line as a sentence: “RateLimiterService <b>has many</b> RateLimiters”, “TokenBucketRateLimiter <b>is a</b> RateLimiter”, “RateLimiterFactory <b>creates</b> RateLimiter”, “RateLimiter <b>has a</b> RateLimitConfig”.</div>
+</div>
+
+<div class="prose">
+  <h3>Relationships, one by one</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>From → To</th><th>Relationship</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>RateLimiterService → RateLimiter</td><td><b>has many</b> <span class="term">composition</span></td><td>One per tier, made in the constructor, kept in <code>Map&lt;UserTier, RateLimiter&gt;</code>. Never shared.</td></tr>
+      <tr><td>RateLimiterService → RateLimiterFactory</td><td><b>uses</b> <span class="term">dependency</span></td><td>Calls the static <code>createRateLimiter</code> once per tier.</td></tr>
+      <tr><td>RateLimiterService → User</td><td><b>uses</b> <span class="term">dependency</span></td><td>Reads tier and ID on each call. Does not keep the user.</td></tr>
+      <tr><td>RateLimiterFactory → RateLimiter</td><td><b>creates</b> <span class="term">dependency</span></td><td>A <code>switch</code> on <code>RateLimitType</code> picks the subclass.</td></tr>
+      <tr><td>RateLimiterFactory → RateLimitType</td><td><b>uses</b> <span class="term">dependency</span></td><td>The enum is the factory's input.</td></tr>
+      <tr><td>TokenBucket / FixedWindow / SlidingWindowLog → RateLimiter</td><td><b>is a</b> <span class="term">inheritance</span></td><td>Each overrides <code>allowRequest</code> with its own per-user state.</td></tr>
+      <tr><td>RateLimiter → RateLimitConfig</td><td><b>has a</b> <span class="term">aggregation</span></td><td>Passed in. Immutable, so it could be shared.</td></tr>
+      <tr><td>RateLimiter → RateLimitType</td><td><b>has a</b> <span class="term">association</span></td><td>Stored, but no code reads it. Use it in logs, or remove it.</td></tr>
+      <tr><td>User → UserTier</td><td><b>has a</b> <span class="term">association</span></td><td>The tier picks the limiter.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout info"><b class="t">Limiter per tier, state per user</b>All FREE users share <i>one</i> <code>TokenBucketRateLimiter</code> object. Inside it, each user has an own entry in <code>tokens</code> and <code>lastRefillTime</code>. So the object count is “one per tier”, the memory is “one entry per user”. A user who changes tier moves to another limiter and starts with a full quota there.</div>
+</div>
+</section>
+
+
+<!-- ============ 4. FLOW ============ -->
+<section id="flow">
+<div class="prose">
+  <h2><span class="secnum">4</span>allowRequest flow</h2>
+  <p>The service picks the limiter by tier. The limiter does the rest inside one <code>compute()</code> call, so the decision for one user is atomic. Left: the FREE path (token bucket). Right: the PREMIUM path (fixed window) as the code intends it.</p>
+</div>
+<div class="figure" id="figFlow">
+  <div class="fhead"><b>allowRequest() flowchart</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figFlow">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="flowSvg" data-name="rate-limiter-flow.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 960" role="img" aria-label="Flowchart of allowRequest"></svg></div>
+  <div class="cap">Example (FREE, 10 per 60 s, so 1 token every 6 s): 10 requests at t=0 take all 10 tokens. At t=5: elapsed 5 s → 0 new tokens → blocked. At t=6: elapsed 6 s → 1 token → allowed, bucket at 0 again. A blocked request takes nothing.</div>
+</div>
+</section>
+
+
+<!-- ============ 5. CODE ============ -->
+<section id="code">
+<div class="prose">
+  <h2><span class="secnum">5</span>Working code</h2>
+  <p>Build bottom-up: the enums and models, then the abstract <code>RateLimiter</code>, then the three algorithms, then the factory and the service. The code uses Lombok (<code>@Getter</code>, <code>@AllArgsConstructor</code>). Imports are left out.</p>
+
+  <h3>5.1 Enums and models — the small parts</h3>
+<div class="code"><div class="chead"><span>enums/UserTier.java · enums/RateLimitType.java · model/RateLimitConfig.java · model/User.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public enum UserTier {
+    FREE,
+    PREMIUM
+}
+
+public enum RateLimitType {
+    TOKEN_BUCKET,
+    LEAKY_BUCKET,             // in the enum, not built yet
+    FIXED_WINDOW,
+    SLIDING_WINDOW_LOG,
+    SLIDING_WINDOW_COUNTER    // in the enum, not built yet
+}
+
+@Getter
+@AllArgsConstructor
+public class RateLimitConfig {
+    private final int maxRequests;       // e.g. 10
+    private final int windowInSeconds;   // e.g. 60  -&gt; 10 requests per minute
+}
+
+@Getter
+@AllArgsConstructor
+public class User {
+    private final String userId;
+    private final UserTier tier;
+}</code></pre></div>
+  <p class="why">Two enum values have no class yet. If a config picks <code>LEAKY_BUCKET</code>, the factory throws at startup. Build them or remove them.</p>
+
+  <h3>5.2 RateLimiter — the Strategy</h3>
+<div class="code"><div class="chead"><span>limiter/RateLimiter.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">@AllArgsConstructor
+public abstract class RateLimiter {
+    protected final RateLimitConfig config;
+    protected final RateLimitType type;
+
+    public abstract boolean allowRequest(String userId);
+}</code></pre></div>
+  <p class="why">An abstract class, not an interface, because every algorithm needs the config. <code>protected</code> lets subclasses read it. The service only sees <code>allowRequest</code>, so it never knows which algorithm runs.</p>
+
+  <h3>5.3 TokenBucketRateLimiter — bursts allowed, average rate holds</h3>
+<div class="code"><div class="chead"><span>limiter/TokenBucketRateLimiter.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public class TokenBucketRateLimiter extends RateLimiter {
+    private final Map&lt;String, Integer&gt; tokens = new ConcurrentHashMap&lt;&gt;();
+    private final Map&lt;String, Long&gt; lastRefillTime = new ConcurrentHashMap&lt;&gt;();
+
+    public TokenBucketRateLimiter(RateLimitConfig config) {
+        super(config, RateLimitType.TOKEN_BUCKET);
+    }
+
+    @Override
+    public boolean allowRequest(String userId) {
+        AtomicBoolean allowed = new AtomicBoolean(false);
+        long now = System.currentTimeMillis();
+
+        tokens.compute(userId, (id, availableTokens) -&gt; {
+            int currentTokens = refillTokens(userId, now);
+
+            if (currentTokens &gt; 0) {
+                allowed.set(true);           // mark allowed BEFORE we decrement
+                return currentTokens - 1;    // consume 1 token
+            } else {
+                return currentTokens;        // remain at 0
+            }
+        });
+
+        return allowed.get();
+    }
+
+    // free user: 60 s / 10 requests = 1 token every 6 s
+    private int refillTokens(String userId, long now) {
+        double refillRate = (double) config.getWindowInSeconds() / config.getMaxRequests();
+
+        lastRefillTime.putIfAbsent(userId, now);
+        long lastRefill = lastRefillTime.get(userId);
+
+        long elapsedSeconds = (now - lastRefill) / 1000;
+        int refillTokens = (int) (elapsedSeconds / refillRate);
+        int currentTokens = tokens.getOrDefault(userId, config.getMaxRequests());
+        currentTokens = Math.min(config.getMaxRequests(), currentTokens + refillTokens);
+
+        if (refillTokens &gt; 0) lastRefillTime.put(userId, now);
+        return currentTokens;
+    }
+}</code></pre></div>
+  <p class="why">A new user starts with a full bucket (<code>getOrDefault(…, max)</code>). Refill is lazy: no timer thread, the bucket is topped up when a request arrives. The whole read-refill-take step runs inside <code>tokens.compute</code>, so it is atomic for one user. Two weak points: <code>lastRefillTime.put(userId, now)</code> drops the leftover seconds (a refill at t=11 with a 6 s interval loses 5 s), so the real rate is lower than the limit. And <code>refillRate</code> is really “seconds per token”. Fix:</p>
+<div class="code"><div class="chead"><span>TokenBucketRateLimiter — refill fix (would change)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Keep the leftover time. Use long millis, so nothing truncates or overflows.
+long intervalMs = config.getWindowInSeconds() * 1000L / config.getMaxRequests();
+long refills    = (now - lastRefill) / intervalMs;
+long current    = Math.min(max, tokens + Math.min(refills, max));
+long newLast    = (current == max) ? now                         // a full bucket banks no time
+                                   : lastRefill + refills * intervalMs;</code></pre></div>
+
+  <h3>5.4 FixedWindowRateLimiter — simple, but 2× at the edge</h3>
+<div class="code"><div class="chead"><span>limiter/FixedWindowRateLimiter.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public class FixedWindowRateLimiter extends RateLimiter {
+    private final Map&lt;String, Integer&gt; requestCount = new ConcurrentHashMap&lt;&gt;();
+    private final Map&lt;String, Long&gt; windowStart = new HashMap&lt;&gt;();      // plain HashMap
+
+    public FixedWindowRateLimiter(RateLimitConfig config) {
+        super(config, RateLimitType.FIXED_WINDOW);
+    }
+
+    @Override
+    public boolean allowRequest(String userId) {
+        AtomicBoolean allowed = new AtomicBoolean(false);
+
+        long currentReqWindow = System.currentTimeMillis() / 1000 / config.getWindowInSeconds();
+
+        requestCount.compute(userId, (id, count) -&gt; {
+            long lastReqWindow = windowStart.getOrDefault(id, currentReqWindow);
+
+            if (lastReqWindow != currentReqWindow) {
+                // window expired -&gt; reset counter and window of last req
+                windowStart.put(id, currentReqWindow);
+                allowed.set(true);
+                return 1; // first request in new window
+            }
+
+            if (count == null) count = 0;
+
+            if (count &lt; config.getMaxRequests()) {
+                allowed.set(true);
+                return count + 1; // increment count
+            }
+
+            return count; // remain same
+        });
+
+        return allowed.get();
+    }
+}</code></pre></div>
+  <div class="callout warn"><b class="t">Bug: the count never resets</b>For a new user, <code>windowStart.getOrDefault(id, currentReqWindow)</code> returns the current window, so the reset branch does not run. <code>windowStart.put</code> runs only inside that branch — so it never runs. The count goes to <code>max</code> and stays there. A PREMIUM user is blocked for good after 100 requests. A test run with 2 per 1 s gives <code>true true false</code>, then after 2.1 s still <code>false false false</code>. Second problem: <code>windowStart</code> is a plain <code>HashMap</code>, written inside a <code>compute</code> that locks one key only.</div>
+<div class="code"><div class="chead"><span>FixedWindowRateLimiter — fix (would change)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Fix: one state object per user, in one map, changed in one compute()
+private record Window(long id, int count) {}
+private final Map&lt;String, Window&gt; windows = new ConcurrentHashMap&lt;&gt;();
+
+@Override
+public boolean allowRequest(String userId) {
+    long id = System.currentTimeMillis() / 1000 / config.getWindowInSeconds();
+    AtomicBoolean allowed = new AtomicBoolean(false);
+
+    windows.compute(userId, (k, w) -&gt; {
+        if (w == null || w.id() != id) w = new Window(id, 0);    // new user or new window -&gt; reset
+        if (w.count() &lt; config.getMaxRequests()) {
+            allowed.set(true);
+            return new Window(id, w.count() + 1);
+        }
+        return w;
+    });
+    return allowed.get();
+}</code></pre></div>
+  <p class="why">Window ID = <code>now / window</code>, so all users share the same window edges. That is why a user can send <code>max</code> at the end of one window and <code>max</code> again at the start of the next: 2× the limit in a short time.</p>
+
+  <h3>5.5 SlidingWindowLogRateLimiter — exact, costs memory</h3>
+<div class="code"><div class="chead"><span>limiter/SlidingWindowLogRateLimiter.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public class SlidingWindowLogRateLimiter extends RateLimiter {
+    private final Map&lt;String, Queue&lt;Long&gt;&gt; requestLog = new ConcurrentHashMap&lt;&gt;();
+
+    public SlidingWindowLogRateLimiter(RateLimitConfig config) {
+        super(config, RateLimitType.SLIDING_WINDOW_LOG);
+    }
+
+    @Override
+    public boolean allowRequest(String userId) {
+        AtomicBoolean allowed = new AtomicBoolean(false);
+        long now = System.currentTimeMillis() / 1000;
+
+        requestLog.compute(userId, (id, log) -&gt; {
+            if (log == null) log = new ArrayDeque&lt;&gt;();
+
+            // drop timestamps that left the window
+            while (!log.isEmpty() &amp;&amp; (now - log.peek()) &gt;= config.getWindowInSeconds()) {
+                log.poll();
+            }
+
+            if (log.size() &lt; config.getMaxRequests()) {
+                log.add(now);          // record this request
+                allowed.set(true);     // mark allowed
+            }
+
+            return log;
+        });
+
+        return allowed.get();
+    }
+}</code></pre></div>
+  <p class="why">The queue holds the time of each allowed request in the last window, oldest first. Drop the old ones from the head, then the size is the exact count. Memory is O(<code>maxRequests</code>) per user: 100 per minute × 1 million users = 100 million <code>Long</code>s. Timestamps are in whole seconds, so the window edge is accurate to 1 s. The <code>ArrayDeque</code> is safe because only the <code>compute</code> lambda for that user touches it.</p>
+
+  <h3>5.6 RateLimiterFactory</h3>
+<div class="code"><div class="chead"><span>factory/RateLimiterFactory.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public class RateLimiterFactory {
+    public static RateLimiter createRateLimiter(RateLimitType algo, RateLimitConfig config) {
+        return switch (algo) {
+            case TOKEN_BUCKET -&gt; new TokenBucketRateLimiter(config);
+            case FIXED_WINDOW -&gt; new FixedWindowRateLimiter(config);
+            case SLIDING_WINDOW_LOG -&gt; new SlidingWindowLogRateLimiter(config);
+            default -&gt; throw new IllegalArgumentException("Unknown algorithm: " + algo);
+        };
+    }
+}</code></pre></div>
+
+  <h3>5.7 RateLimiterService — the entry point</h3>
+<div class="code"><div class="chead"><span>service/RateLimiterService.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">public class RateLimiterService {
+    private final Map&lt;UserTier, RateLimiter&gt; rateLimiters = new HashMap&lt;&gt;();
+
+    public RateLimiterService() {
+        // Configure per-tier limits + algorithms
+        rateLimiters.put(
+                UserTier.FREE,
+                RateLimiterFactory.createRateLimiter(
+                        RateLimitType.TOKEN_BUCKET,
+                        new RateLimitConfig(10, 60) // 10 req/min
+                )
+        );
+
+        rateLimiters.put(
+                UserTier.PREMIUM,
+                RateLimiterFactory.createRateLimiter(
+                        RateLimitType.FIXED_WINDOW,
+                        new RateLimitConfig(100, 60) // 100 req/min
+                )
+        );
+    }
+
+    public boolean allowRequest(User user) {
+        RateLimiter limiter = rateLimiters.get(user.getTier());
+        if (limiter == null) {
+            throw new IllegalArgumentException("No limiter configured for tier: " + user.getTier());
+        }
+        return limiter.allowRequest(user.getUserId());
+    }
+}</code></pre></div>
+  <p class="why">A plain <code>HashMap</code> is safe here: the constructor fills it, then threads only read it. The tier → (algorithm, limit) choice is hard-coded; pass it in to add a tier without editing this class. Note the irony of the bug in 5.4: today PREMIUM users get blocked forever, FREE users do not.</p>
+
+  <h3>5.8 Main — the concurrency test</h3>
+<div class="code"><div class="chead"><span>Main.java (trimmed)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// 20 threads wait at a barrier, then all call allowRequest for one FREE user at once
+static void checkConcurrency(RateLimiterService rateLimiterService) throws InterruptedException {
+    User freeUser1 = new User("user1", UserTier.FREE);
+
+    int threads = 20;
+    ExecutorService executor = Executors.newFixedThreadPool(threads);
+    CyclicBarrier barrier = new CyclicBarrier(threads);
+    CountDownLatch latch = new CountDownLatch(threads);
+
+    for (int i = 1; i &lt;= threads; i++) {
+        final int reqNum = i;
+        executor.submit(() -&gt; {
+            try {
+                barrier.await();                 // all threads start together
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            boolean allowed = rateLimiterService.allowRequest(freeUser1);
+            System.out.println(Thread.currentThread().getName() +
+                    " | Request " + reqNum + " for FreeUser1: " + (allowed ? "ALLOWED" : "BLOCKED"));
+            latch.countDown();
+        });
+    }
+
+    latch.await();       // wait for all threads to finish
+    executor.shutdown();
+}
+
+public static void main(String[] args) throws InterruptedException {
+    RateLimiterService rateLimiterService = new RateLimiterService();
+    checkConcurrency(rateLimiterService);   // expect exactly 10 ALLOWED, 10 BLOCKED
+}</code></pre></div>
+  <p class="why"><code>CyclicBarrier</code> makes all 20 threads call at the same instant, so the test really races. <code>CountDownLatch</code> lets <code>main</code> wait for all of them. The bucket starts with 10 tokens and no time passes, so exactly 10 pass. The order of lines changes on each run.</p>
+</div>
+</section>
+
+
+<!-- ============ 6. RUN AND TEST ============ -->
+<section id="try">
+<div class="prose">
+  <h2><span class="secnum">6</span>Run and Test</h2>
+  <p>The full <code>rate_limiter</code> package, file by file. Click a file to open it. Start with <b>Main.java</b>, then follow the calls: <code>RateLimiterService.allowRequest</code> → <code>RateLimiter.allowRequest</code> → <code>TokenBucketRateLimiter.refillTokens</code>.
+  <a href="https://github.com/harikrishna8121999/java-low-level-design/tree/main/src/main/java/org/nailyourinterview/lld/rate_limiter" target="_blank" rel="noopener">Open on GitHub ↗</a></p>
+</div>
+<div class="ide" id="ide">
+  <aside class="ide-side">
+    <div class="ide-lang">☕ Java</div>
+    <div class="ide-files">📁 Files <span class="ide-cnt" id="ideCnt"></span></div>
+    <div class="ide-tree" id="ideTree"></div>
+  </aside>
+  <div class="ide-main">
+    <div class="ide-head">
+      <span class="ide-fico">{ }</span><b id="ideTitle"></b><span class="ide-badge" id="ideBadge">MAIN</span>
+      <span class="sp"></span>
+      <button class="ide-ib" type="button" id="ideCopy" title="Copy file">⧉</button>
+      <button class="ide-ib" type="button" id="ideFs" title="Full screen">⤢</button>
+    </div>
+    <div class="ide-tabs" id="ideTabs"></div>
+    <div class="ide-code" id="ideScroll"><div class="ide-gutter" id="ideGutter"></div><pre><code class="language-java" id="ideCode"></code></pre></div>
+    <div class="ide-foot">
+      <button class="ide-otab" type="button" id="ideOutTab">Output</button>
+      <span class="sp"></span>
+      <button class="ide-run" type="button" id="ideRun">▶ Run</button>
+    </div>
+    <div class="ide-out" id="ideOut" hidden>
+      <div class="ide-outnote">Recorded run of <code>Main</code> (a browser cannot run Java). 20 threads wait at a <code>CyclicBarrier</code>, then call <code>allowRequest</code> for one FREE user at once. Exactly 10 are ALLOWED — the bucket holds 10 tokens. The order changes on each run.</div>
+      <pre id="ideOutPre"></pre>
+    </div>
+  </div>
+</div>
+<script type="application/json" id="repoFiles">{"files": [{"path": "enums/RateLimitType.java", "code": "package org.nailyourinterview.lld.rate_limiter.enums;\n\npublic enum RateLimitType {\n    TOKEN_BUCKET,\n    LEAKY_BUCKET,\n    FIXED_WINDOW,\n    SLIDING_WINDOW_LOG,\n    SLIDING_WINDOW_COUNTER\n}"}, {"path": "enums/UserTier.java", "code": "package org.nailyourinterview.lld.rate_limiter.enums;\n\npublic enum UserTier {\n    FREE,\n    PREMIUM\n}\n"}, {"path": "factory/RateLimiterFactory.java", "code": "package org.nailyourinterview.lld.rate_limiter.factory;\n\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\nimport org.nailyourinterview.lld.rate_limiter.limiter.*;\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\n\npublic class RateLimiterFactory {\n    public static RateLimiter createRateLimiter(RateLimitType algo, RateLimitConfig config) {\n        return switch (algo) {\n            case TOKEN_BUCKET -> new TokenBucketRateLimiter(config);\n            case FIXED_WINDOW -> new FixedWindowRateLimiter(config);\n            case SLIDING_WINDOW_LOG -> new SlidingWindowLogRateLimiter(config);\n            default -> throw new IllegalArgumentException(\"Unknown algorithm: \" + algo);\n        };\n    }\n}"}, {"path": "limiter/FixedWindowRateLimiter.java", "code": "package org.nailyourinterview.lld.rate_limiter.limiter;\n\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\n\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class FixedWindowRateLimiter extends RateLimiter {\n    private final Map<String, Integer> requestCount = new ConcurrentHashMap<>();\n    private final Map<String, Long> windowStart = new HashMap<>();\n\n    public FixedWindowRateLimiter(RateLimitConfig config) {\n        super(config, RateLimitType.FIXED_WINDOW);\n    }\n\n    @Override\n    public boolean allowRequest(String userId) {\n        AtomicBoolean allowed = new AtomicBoolean(false);\n\n        long currentReqWindow = System.currentTimeMillis() / 1000 / config.getWindowInSeconds();\n\n        requestCount.compute(userId, (id, count) -> {\n            long lastReqWindow = windowStart.getOrDefault(id, currentReqWindow);\n\n            if (lastReqWindow != currentReqWindow) {\n                // window expired -> reset counter and window of last req\n                windowStart.put(id, currentReqWindow);\n                allowed.set(true);\n                return 1; // first request in new window\n            }\n\n            if (count == null) count = 0;\n\n            if (count < config.getMaxRequests()) {\n                allowed.set(true);\n                return count + 1; // increment count\n            }\n\n            return count; // remain same\n        });\n\n        return allowed.get();\n    }\n}\n"}, {"path": "limiter/RateLimiter.java", "code": "package org.nailyourinterview.lld.rate_limiter.limiter;\n\nimport lombok.AllArgsConstructor;\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\n\n@AllArgsConstructor\npublic abstract class RateLimiter {\n    protected final RateLimitConfig config;\n    protected final RateLimitType type;\n\n    public abstract boolean allowRequest(String userId);\n}\n\n"}, {"path": "limiter/SlidingWindowLogRateLimiter.java", "code": "package org.nailyourinterview.lld.rate_limiter.limiter;\n\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\n\nimport java.util.ArrayDeque;\nimport java.util.Map;\nimport java.util.Queue;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class SlidingWindowLogRateLimiter extends RateLimiter {\n    private final Map<String, Queue<Long>> requestLog = new ConcurrentHashMap<>();\n\n    public SlidingWindowLogRateLimiter(RateLimitConfig config) {\n        super(config, RateLimitType.SLIDING_WINDOW_LOG);\n    }\n\n    @Override\n    public boolean allowRequest(String userId) {\n        AtomicBoolean allowed = new AtomicBoolean(false);\n        long now = System.currentTimeMillis() / 1000;\n\n        requestLog.compute(userId, (id, log) -> {\n            if (log == null) log = new ArrayDeque<>();\n\n            while (!log.isEmpty() && (now - log.peek()) >= config.getWindowInSeconds()) {\n                log.poll();\n            }\n\n            if (log.size() < config.getMaxRequests()) {\n                log.add(now);      // record this request\n                allowed.set(true);     // mark allowed\n            }\n\n            return log;\n        });\n\n        return allowed.get();\n    }\n}\n"}, {"path": "limiter/TokenBucketRateLimiter.java", "code": "package org.nailyourinterview.lld.rate_limiter.limiter;\n\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\n\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class TokenBucketRateLimiter extends RateLimiter {\n    private final Map<String, Integer> tokens = new ConcurrentHashMap<>();\n    private final Map<String, Long> lastRefillTime = new ConcurrentHashMap<>();\n\n    public TokenBucketRateLimiter(RateLimitConfig config) {\n        super(config, RateLimitType.TOKEN_BUCKET);\n    }\n\n\n    // user1 and user2\n    // user1 and user1\n\n    @Override\n    public boolean allowRequest(String userId) {\n        AtomicBoolean allowed = new AtomicBoolean(false);\n        long now = System.currentTimeMillis();\n\n        tokens.compute(userId, (id, availableTokens) -> {\n            int currentTokens = refillTokens(userId, now);\n\n            if (currentTokens > 0) {\n                allowed.set(true);           // mark allowed BEFORE we decrement\n                return currentTokens - 1;    // consume 1 token\n            } else {\n                return currentTokens;        // remain at 0\n            }\n        });\n\n        return allowed.get();\n    }\n\n    // 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14\n    // free user refill rate = 60 / 10 = 6\n    private int refillTokens(String userId, long now) {\n        double refillRate = (double) config.getWindowInSeconds() / config.getMaxRequests();\n\n        lastRefillTime.putIfAbsent(userId, now);\n        long lastRefill = lastRefillTime.get(userId);\n\n        long elapsedSeconds = (now - lastRefill) / 1000;\n        int refillTokens = (int) (elapsedSeconds / refillRate);\n        int currentTokens = tokens.getOrDefault(userId, config.getMaxRequests());\n        currentTokens = Math.min(config.getMaxRequests(), currentTokens + refillTokens);\n\n        if (refillTokens > 0) lastRefillTime.put(userId, now);\n        return currentTokens;\n    }\n}\n"}, {"path": "model/RateLimitConfig.java", "code": "package org.nailyourinterview.lld.rate_limiter.model;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\n\n@Getter\n@AllArgsConstructor\npublic class RateLimitConfig {\n    private final int maxRequests;\n    private final int windowInSeconds;\n}\n"}, {"path": "model/User.java", "code": "package org.nailyourinterview.lld.rate_limiter.model;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\nimport org.nailyourinterview.lld.rate_limiter.enums.UserTier;\n\n@Getter\n@AllArgsConstructor\npublic class User {\n    private final String userId;\n    private final UserTier tier;\n}"}, {"path": "service/RateLimiterService.java", "code": "package org.nailyourinterview.lld.rate_limiter.service;\n\nimport org.nailyourinterview.lld.rate_limiter.enums.RateLimitType;\nimport org.nailyourinterview.lld.rate_limiter.enums.UserTier;\nimport org.nailyourinterview.lld.rate_limiter.factory.RateLimiterFactory;\nimport org.nailyourinterview.lld.rate_limiter.limiter.RateLimiter;\nimport org.nailyourinterview.lld.rate_limiter.model.RateLimitConfig;\nimport org.nailyourinterview.lld.rate_limiter.model.User;\n\nimport java.util.HashMap;\nimport java.util.Map;\n\npublic class RateLimiterService {\n    private final Map<UserTier, RateLimiter> rateLimiters = new HashMap<>();\n\n    public RateLimiterService() {\n        // Configure per-tier limits + algorithms\n        rateLimiters.put(\n                UserTier.FREE,\n                RateLimiterFactory.createRateLimiter(\n                        RateLimitType.TOKEN_BUCKET,\n                        new RateLimitConfig(10, 60) // 10 req/min\n                )\n        );\n\n        rateLimiters.put(\n                UserTier.PREMIUM,\n                RateLimiterFactory.createRateLimiter(\n                        RateLimitType.FIXED_WINDOW,\n                        new RateLimitConfig(100, 60) // 100 req/min\n                )\n        );\n    }\n\n    public boolean allowRequest(User user) {\n        RateLimiter limiter = rateLimiters.get(user.getTier());\n        if (limiter == null) {\n            throw new IllegalArgumentException(\"No limiter configured for tier: \" + user.getTier());\n        }\n        return limiter.allowRequest(user.getUserId());\n    }\n}"}, {"path": "Main.java", "code": "package org.nailyourinterview.lld.rate_limiter;\n\nimport org.nailyourinterview.lld.rate_limiter.enums.UserTier;\nimport org.nailyourinterview.lld.rate_limiter.model.User;\nimport org.nailyourinterview.lld.rate_limiter.service.RateLimiterService;\n\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.CyclicBarrier;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n\npublic class Main {\n    // call allowreq func 20 times simultaneously\n    static void checkConcurrency(RateLimiterService rateLimiterService) throws InterruptedException {\n        User freeUser1 = new User(\"user1\", UserTier.FREE);\n\n        int threads = 20; // simulate 20 concurrent requests\n        ExecutorService executor = Executors.newFixedThreadPool(threads);\n\n        CyclicBarrier barrier = new CyclicBarrier(threads);\n        CountDownLatch latch = new CountDownLatch(threads);\n\n        for (int i = 1; i <= threads; i++) {\n            final int reqNum = i;\n            executor.submit(() -> {\n                try {\n                    // all threads wait here until barrier is full\n                    barrier.await();\n                } catch (Exception e) {\n                    e.printStackTrace();\n                }\n\n                boolean allowed = rateLimiterService.allowRequest(freeUser1);\n                System.out.println(Thread.currentThread().getName() +\n                        \" | Request \" + reqNum + \" for FreeUser1: \" + (allowed ? \"ALLOWED\" : \"BLOCKED\"));\n\n                latch.countDown();\n            });\n        }\n\n        latch.await(); // wait for all threads to finish\n        executor.shutdown();\n    }\n\n    public static void main(String[] args) throws InterruptedException {\n        RateLimiterService rateLimiterService = new RateLimiterService();\n\n        User freeUser = new User(\"user1\", UserTier.FREE); // 10 req in 60 sec\n        User premiumUser = new User(\"user2\", UserTier.PREMIUM); // 100 req in 60 sec\n\n//        System.out.println(\"=== Free User Requests ===\");\n//        for (int i = 1; i <= 15; i++) {\n//            boolean allowed = rateLimiterService.allowRequest(freeUser);\n//            System.out.println(\"Request \" + i + \" for Free User: \" + (allowed ? \"ALLOWED\" : \"BLOCKED\"));\n//            Thread.sleep(100); // simulate delay between requests\n//        }\n//\n//        System.out.println(\"\\n=== Premium User Requests ===\");\n//        for (int i = 1; i <= 120; i++) {\n//            boolean allowed = rateLimiterService.allowRequest(premiumUser);\n//            System.out.println(\"Request \" + i + \" for Premium User: \" + (allowed ? \"ALLOWED\" : \"BLOCKED\"));\n//            Thread.sleep(100);\n//        }\n\n        checkConcurrency(rateLimiterService);\n    }\n}"}], "output": "pool-1-thread-16 | Request 16 for FreeUser1: BLOCKED\npool-1-thread-13 | Request 13 for FreeUser1: BLOCKED\npool-1-thread-18 | Request 18 for FreeUser1: ALLOWED\npool-1-thread-3 | Request 3 for FreeUser1: ALLOWED\npool-1-thread-15 | Request 15 for FreeUser1: ALLOWED\npool-1-thread-20 | Request 20 for FreeUser1: BLOCKED\npool-1-thread-17 | Request 17 for FreeUser1: BLOCKED\npool-1-thread-2 | Request 2 for FreeUser1: BLOCKED\npool-1-thread-4 | Request 4 for FreeUser1: BLOCKED\npool-1-thread-12 | Request 12 for FreeUser1: ALLOWED\npool-1-thread-10 | Request 10 for FreeUser1: ALLOWED\npool-1-thread-9 | Request 9 for FreeUser1: ALLOWED\npool-1-thread-5 | Request 5 for FreeUser1: BLOCKED\npool-1-thread-8 | Request 8 for FreeUser1: ALLOWED\npool-1-thread-11 | Request 11 for FreeUser1: ALLOWED\npool-1-thread-14 | Request 14 for FreeUser1: BLOCKED\npool-1-thread-6 | Request 6 for FreeUser1: ALLOWED\npool-1-thread-7 | Request 7 for FreeUser1: BLOCKED\npool-1-thread-1 | Request 1 for FreeUser1: ALLOWED\npool-1-thread-19 | Request 19 for FreeUser1: BLOCKED\n", "main": "Main.java"}</script>
+</section>
+
+
+<!-- ============ 7. PATTERNS ============ -->
+<section id="patterns">
+<div class="prose">
+  <h2><span class="secnum">7</span>Design patterns</h2>
+  <p>Be honest in the interview. Say which patterns the code <i>uses</i> and which ones you <i>would add</i>.</p>
+  <div class="grid2">
+    <div class="card"><h4>Strategy <span class="tag used">used</span></h4><p>Abstract <code>RateLimiter</code> with token bucket, fixed window and sliding window log. The service calls <code>allowRequest</code> and never knows the algorithm.</p></div>
+    <div class="card"><h4>Simple Factory <span class="tag used">used</span></h4><p><code>RateLimiterFactory.createRateLimiter(type, config)</code> turns an enum into a limiter. A static method with a <code>switch</code>.</p></div>
+    <div class="card"><h4>Facade <span class="tag used">used</span></h4><p><code>RateLimiterService</code> is the one entry point. The caller passes a <code>User</code>; tier lookup, factory and per-user state stay hidden.</p></div>
+    <div class="card"><h4>Per-key atomic update <span class="tag used">used</span></h4><p><code>ConcurrentHashMap.compute()</code> as a per-user lock: read, decide and write in one step. Not a GoF pattern, but the core concurrency idea here.</p></div>
+    <div class="card"><h4>Composite <span class="tag could">would add</span></h4><p>A <code>CompositeRateLimiter</code> holds several limiters (per second + per hour) and allows only if all allow. Clients still see one <code>RateLimiter</code>.</p></div>
+    <div class="card"><h4>Observer + Clock <span class="tag could">would add</span></h4><p>A listener for blocked requests (metrics, abuse alerts). An injected <code>Clock</code> so tests move time without <code>Thread.sleep</code>.</p></div>
+    <div class="card"><h4>Global lock / Singleton limiter <span class="tag avoid">avoid</span></h4><p><code>synchronized allowRequest</code> makes all users wait on one lock. A Singleton forces one config on the whole app and leaks state between tests.</p></div>
+  </div>
+  <div class="callout"><b class="t">SOLID check</b>
+    <ul>
+      <li><b>S</b> — Service: route by tier. Limiter: decide for one user. Factory: build. Config: hold the numbers.</li>
+      <li><b>O</b> — A new algorithm is a new subclass plus one factory case. <i>But</i> a new tier edits the service constructor.</li>
+      <li><b>L</b> — Any <code>RateLimiter</code> fits in the map. The fixed window bug breaks the promise “allow up to max per window” — a contract test per subclass would catch it.</li>
+      <li><b>I</b> — One method: <code>allowRequest(userId)</code>.</li>
+      <li><b>D</b> — The service depends on the abstract <code>RateLimiter</code>, but it builds the limiters itself. Pass the map in to test the service with a fake limiter.</li>
+    </ul>
+  </div>
+  <h3>Example: a new algorithm, no change to the service</h3>
+<div class="code"><div class="chead"><span>limiter/SlidingWindowCounterRateLimiter.java (would add)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Sliding window counter: two ints per user, close to the exact log
+public class SlidingWindowCounterRateLimiter extends RateLimiter {
+    private record Counts(long window, int current, int previous) {}
+    private final Map&lt;String, Counts&gt; state = new ConcurrentHashMap&lt;&gt;();
+
+    public SlidingWindowCounterRateLimiter(RateLimitConfig config) {
+        super(config, RateLimitType.SLIDING_WINDOW_COUNTER);
+    }
+
+    @Override
+    public boolean allowRequest(String userId) {
+        long windowMs = config.getWindowInSeconds() * 1000L;
+        long now = System.currentTimeMillis();
+        long window = now / windowMs;
+        double into = (now % windowMs) / (double) windowMs;       // 0.0 .. 1.0 into this window
+        AtomicBoolean allowed = new AtomicBoolean(false);
+
+        state.compute(userId, (id, c) -&gt; {
+            if (c == null) c = new Counts(window, 0, 0);
+            if (c.window() != window) {                           // roll over to a new window
+                int prev = (c.window() == window - 1) ? c.current() : 0;
+                c = new Counts(window, 0, prev);
+            }
+            double estimate = c.previous() * (1 - into) + c.current();
+            if (estimate &lt; config.getMaxRequests()) {
+                allowed.set(true);
+                return new Counts(window, c.current() + 1, c.previous());
+            }
+            return c;
+        });
+        return allowed.get();
+    }
+}
+
+// RateLimiterFactory:  case SLIDING_WINDOW_COUNTER -&gt; new SlidingWindowCounterRateLimiter(config);</code></pre></div>
+  <p class="why">The enum value already exists. One new class and one factory case — no line in <code>RateLimiterService</code> changes. It keeps two counts per user instead of a log, and weights the last window by how much of it still overlaps.</p>
+</div>
+</section>
+
+
+<!-- ============ 8. SIMILAR ============ -->
+<section id="similar">
+<div class="prose">
+  <h2><span class="secnum">8</span>Similar problems</h2>
+  <p>A problem is similar only if the <b>rate limiter model carries over</b>: per-key state, a count of events in a time window, and an allow / deny decision made atomically per key. The problems below share that skeleton. They are ranked by how much of this design you can reuse.</p>
+
+  <div class="callout info"><b class="t">The shared skeleton</b>
+    <p><code>Map&lt;key, state&gt;</code> (tokens, count + window, or timestamps) · the algorithm as a Strategy · <code>compute(key, …)</code> for an atomic read-decide-write · lazy refill / expiry on each call, no timer thread.</p>
+  </div>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>Problem</th><th>Reuse from this Rate Limiter</th><th>New part to learn</th></tr></thead>
+    <tbody>
+      <tr><td><b>API gateway throttling</b> (per API key + route)<br><span class="pill easy" style="margin-top:4px;display:inline-block">closest</span></td><td>All of it. The key becomes <code>apiKey + ":" + route</code>.</td><td>Rule lookup per route, a result with <code>remaining</code> and <code>retryAfter</code>, response headers.</td></tr>
+      <tr><td><b>Login attempt limiter</b> / account lockout</td><td>Fixed window or sliding log per user or IP.</td><td>Lock out for a time after N failures, reset on success, back-off that doubles.</td></tr>
+      <tr><td><b>OTP / SMS / email send limiter</b></td><td>Token bucket or log per phone number.</td><td>Two limits at once (1 per minute, 5 per day) → Composite; take quota only if all allow.</td></tr>
+      <tr><td><b>Distributed rate limiter</b></td><td>The algorithms and the <code>RateLimiter</code> interface.</td><td>State in Redis: <code>INCR</code> + <code>EXPIRE</code>, sorted sets, Lua scripts for atomicity; clock skew between servers.</td></tr>
+      <tr><td><b>Traffic shaper</b> (leaky bucket queue)</td><td>Token bucket math: rate, capacity, lazy refill.</td><td>Queue requests instead of rejecting them; a worker drains at a fixed rate; a bound on the queue.</td></tr>
+      <tr><td><b>Usage quota / metering</b> (1000 calls per month)</td><td>Fixed window per account.</td><td>Calendar windows, persistence across restarts, soft vs hard limit, an alert at 80 %.</td></tr>
+      <tr><td><b>Circuit breaker</b></td><td>Sliding window counting per downstream service.</td><td>It counts failures, not requests; a CLOSED → OPEN → HALF_OPEN state machine.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout tip"><b class="t">Practice order</b>Rate Limiter (this) → API gateway throttling → login lockout → OTP limiter with two limits → distributed limiter on Redis → circuit breaker.</div>
+</div>
+</section>
+
+
+<!-- ============ 9. RECAP ============ -->
+<section id="recap">
+<div class="prose">
+  <h2><span class="secnum">9</span>Revision cheat sheet</h2>
+  <p style="color:var(--muted)">Read top to bottom, in the order you speak in the interview. Then close your eyes and use the flip cards.</p>
+
+  <div class="tldr">
+    <span class="tldr-k">In one breath</span>
+    <b>RateLimiterService</b> maps each <b>UserTier</b> to one <b>RateLimiter</b> (FREE → token bucket 10/min, PREMIUM → fixed window 100/min), built by <b>RateLimiterFactory</b> from a <code>RateLimitType</code> and a <code>RateLimitConfig</code>. <code>RateLimiter</code> is an abstract <b>Strategy</b> with <code>allowRequest(userId)</code>. Each subclass keeps per-user state in a <code>ConcurrentHashMap</code> and changes it inside <code>compute()</code>, which locks one user, so 20 threads get exactly 10 passes. <b>Token bucket</b> refills 1 token every <code>window / max</code> seconds and allows bursts; <b>fixed window</b> counts per window (2× at an edge); <b>sliding window log</b> keeps timestamps (exact, O(max) memory). Name the bugs: fixed window never resets; token bucket loses refill time.
+  </div>
+
+  <div class="tl">
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFF1F4;border-color:#A9B1BD">1</div>
+      <div class="tl-body">
+        <h4>Understand the system</h4>
+        <p class="say">Each user may send N requests per window. <code>allowRequest(user)</code> → true / false. The limit depends on the tier. Many threads.</p>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#FFF6C7;border-color:#FFD43B">2</div>
+      <div class="tl-body">
+        <h4>Requirement gathering</h4>
+        <div class="bucket">
+          <span class="bk">Core</span><span>limit by user ID · per tier: max per window · token bucket / fixed window / sliding log · blocked uses no quota · 429 in the caller · unknown tier → error</span>
+          <span class="bk">Extensibility</span><span>new algorithm · new tier from config · per endpoint key · two limits (Composite) · retry-after result · listener · Redis</span>
+          <span class="bk">Dynamic</span><span>user + tier per call · (type, config) per tier — hard-coded today · validate max &gt; 0, window &gt; 0 · inject a Clock</span>
+          <span class="bk">High traffic</span><span>needed · check-then-act race → <code>compute()</code> per user · no global lock · evict idle users · many servers → Redis</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#FFE3E3;border-color:#F27474">3</div>
+      <div class="tl-body">
+        <h4>Core entities</h4>
+        <div class="chips">
+          <span class="chip">RateLimiterService</span><span class="chip">User</span><span class="chip">UserTier</span>
+          <span class="chip hl">RateLimiter → TokenBucket, FixedWindow, SlidingWindowLog</span>
+          <span class="chip">RateLimiterFactory</span><span class="chip">RateLimitType</span><span class="chip">RateLimitConfig (max, window)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFE7FF;border-color:#A98BF5">4</div>
+      <div class="tl-body">
+        <h4>Class diagram + flow</h4>
+        <div class="figure" id="figRev" style="margin:4px 0 0">
+          <div class="fhead"><b>Who owns what · who calls whom</b><span class="sp"></span>
+            <button class="btn" type="button" data-fs="figRev">⤢ Full screen</button>
+            <button class="btn primary" type="button" data-png="revSvg" data-name="rate-limiter-revision.png">⬇ PNG</button>
+          </div>
+          <div class="canvas"><svg id="revSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-label="Class diagram with call flow"></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFF1F4;border-color:#A9B1BD">5</div>
+      <div class="tl-body">
+        <h4>Working code — the only lines to remember</h4>
+<pre class="tree"><span class="tc">// one user, atomic: read, decide, write inside compute()</span>
+tokens.compute(userId, (id, t) -&gt; {
+    int cur = refillTokens(id, now);      <span class="tc">// + elapsed / (window / max), cap at max</span>
+    if (cur &gt; 0) { allowed.set(true); return cur - 1; }
+    return cur;
+});
+
+<span class="tc">// fixed window: a new window ID resets the count</span>
+long w = now / 1000 / window;
+if (stored != w) { stored = w; count = 0; }
+if (count &lt; max) { count++; allowed = true; }
+
+<span class="tc">// sliding log: drop old timestamps, then count</span>
+while (!log.isEmpty() &amp;&amp; now - log.peek() &gt;= window) log.poll();
+if (log.size() &lt; max) { log.add(now); allowed = true; }</pre>
+      </div>
+    </div>
+  </div>
+
+  <h3>Traps → fixes</h3>
+  <div class="tablewrap"><table class="traps">
+    <tbody>
+      <tr><td>Fixed window: <code>windowStart</code> is never written for a new user → the count never resets → PREMIUM blocked for good after 100 requests</td><td>One <code>Window(id, count)</code> per user in one map; reset when the ID changes (5.4 fix)</td></tr>
+      <tr><td>Fixed window writes a plain <code>HashMap</code> inside <code>compute</code> → two users write it at once → corrupt map</td><td><code>ConcurrentHashMap</code>, or keep all user state in the one map you <code>compute</code> on</td></tr>
+      <tr><td>Token bucket sets <code>lastRefill = now</code> → leftover seconds are lost → real rate is below the limit</td><td><code>lastRefill += refills × interval</code>; reset to <code>now</code> only when the bucket is full</td></tr>
+      <tr><td>Token bucket math in <code>int</code> and whole seconds → a high limit (interval &lt; 1 s) after a long idle time overflows <code>tokens + refill</code> → negative tokens</td><td>Long millis; cap <code>refills</code> at <code>max</code> before adding</td></tr>
+      <tr><td>Read count, check, write in three steps → two threads both read 9 → 11 pass</td><td><code>compute()</code> per user (done)</td></tr>
+      <tr><td><code>synchronized allowRequest</code> → all users wait on one lock</td><td>Per-key lock via <code>compute()</code> (done)</td></tr>
+      <tr><td>Fixed window edge → 2× the limit in a short time</td><td>Sliding window log, sliding window counter or token bucket</td></tr>
+      <tr><td>Sliding log keeps one timestamp per request → O(max) memory per user</td><td>Sliding window counter: two counts per user</td></tr>
+      <tr><td>Maps keep every user ever seen → memory grows forever</td><td>Evict idle users (<code>expireAfterAccess</code>, or a sweeper)</td></tr>
+      <tr><td>Enum has <code>LEAKY_BUCKET</code> and <code>SLIDING_WINDOW_COUNTER</code>, the factory throws for them</td><td>Build them (7 shows the counter) or remove the values</td></tr>
+      <tr><td><code>windowInSeconds = 0</code> → <code>ArithmeticException</code> in fixed window</td><td>Validate the config in its constructor</td></tr>
+      <tr><td><code>System.currentTimeMillis()</code> inside the limiters → tests must sleep</td><td>Inject a <code>Clock</code></td></tr>
+      <tr><td>A local limit on N servers → N × the limit</td><td>Central counters in Redis, or route each user to one server</td></tr>
+      <tr><td><code>type</code> field is stored but never read</td><td>Use it in logs and metrics, or remove it</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Patterns in one look</h3>
+  <div class="pat">
+    <div><span class="tag used">used</span>Strategy (RateLimiter subclasses) · Simple Factory · Facade (RateLimiterService) · per-key atomic update with compute()</div>
+    <div><span class="tag could">add</span>Composite (several limits) · Observer (blocked-request listener) · injected Clock · config-driven tier registry</div>
+    <div><span class="tag avoid">avoid</span>if / else on algorithm type · synchronized on the whole limiter · Singleton limiter · one global counter</div>
+  </div>
+
+  <h3>Test yourself</h3>
+  <div class="fc-bar">
+    <span style="color:var(--muted);font-size:14px">Say the answer out loud first. Then tap the card.</span>
+    <button class="btn" type="button" id="fcAll">Show all answers</button>
+  </div>
+  <div class="fc-grid" id="fcGrid">
+    <button class="fc" type="button"><span class="q">Token bucket in two lines?</span><span class="a">The bucket holds up to <code>max</code> tokens; each request takes one. One token comes back every <code>window / max</code> seconds. Empty → blocked. Bursts up to <code>max</code> are fine.</span></button>
+    <button class="fc" type="button"><span class="q">Fixed window, 3 per 10 s: 3 requests at t=9 and 3 at t=10. How many pass?</span><span class="a">All 6 — they fall in two windows. That is 2× the limit in about one second: the fixed window edge problem.</span></button>
+    <button class="fc" type="button"><span class="q">Sliding window log: what is the trade-off?</span><span class="a">Exact count, no edge burst. But it keeps one timestamp per allowed request: O(<code>max</code>) memory per user.</span></button>
+    <button class="fc" type="button"><span class="q">Sliding window counter formula?</span><span class="a"><code>previous × (1 − fraction into window) + current &lt; max</code>. Two counts per user; close to the exact log.</span></button>
+    <button class="fc" type="button"><span class="q">Why <code>ConcurrentHashMap.compute()</code>?</span><span class="a">It runs read, decide and write for one key as one atomic step. Other keys run in parallel. No global lock.</span></button>
+    <button class="fc" type="button"><span class="q">Why the <code>AtomicBoolean</code> in each limiter?</span><span class="a">A lambda can only capture effectively final variables. The holder carries the result out of the lambda. It is not for atomicity.</span></button>
+    <button class="fc" type="button"><span class="q">20 threads, one FREE user, same instant. How many pass?</span><span class="a">Exactly 10. The bucket starts full with 10 tokens, no time passes, and <code>compute</code> serializes the 20 calls.</span></button>
+    <button class="fc" type="button"><span class="q">What is the bug in <code>FixedWindowRateLimiter</code>?</span><span class="a"><code>windowStart</code> is read with a default of the current window and written only on a change — so it is never written. The count never resets.</span></button>
+    <button class="fc" type="button"><span class="q">Add <code>LEAKY_BUCKET</code>. What changes?</span><span class="a">One new <code>RateLimiter</code> subclass and one factory case. The enum value exists. The service does not change.</span></button>
+    <button class="fc" type="button"><span class="q">The API runs on 5 servers. What breaks?</span><span class="a">Each server counts alone, so 5 × the limit passes. Keep the counters in Redis (<code>INCR</code> + <code>EXPIRE</code>, Lua for token bucket), or route each user to one server.</span></button>
+  </div>
+</div>
+<footer class="prose">Notes for revision. Code in <code>src/main/java/org/nailyourinterview/lld/rate_limiter</code>. Layout inspired by the AlgoMaster LLD format.</footer>
+</section>
+
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-java.min.js"></script>
+<script>
+(function(){
+/* ---------- theme ---------- */
+const root = document.documentElement;
+try { const t = localStorage.getItem('sl-theme'); if (t) root.dataset.theme = t; } catch(e){}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('sl-theme', root.dataset.theme); } catch(e){}
+});
+
+/* ---------- toc, scrollspy, progress ---------- */
+document.getElementById('mtoc').innerHTML = document.getElementById('toc').innerHTML.replace(/<h4>.*?<\/h4>/,'');
+const links = [...document.querySelectorAll('#toc a')];
+const obs = new IntersectionObserver(es => {
+  es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id)); });
+}, { rootMargin: '-30% 0px -65% 0px' });
+document.querySelectorAll('main section').forEach(s => obs.observe(s));
+const bar = document.getElementById('progress');
+addEventListener('scroll', () => {
+  const h = document.documentElement.scrollHeight - innerHeight;
+  bar.style.width = (h > 0 ? scrollY / h * 100 : 0) + '%';
+}, { passive: true });
+
+/* ---------- copy buttons ---------- */
+document.querySelectorAll('.code .copy').forEach(b => b.addEventListener('click', () => {
+  const txt = b.closest('.code').querySelector('code').innerText;
+  navigator.clipboard && navigator.clipboard.writeText(txt).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1200); });
+}));
+
+/* ---------- SVG diagram engine (miro-style) ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const FONT = "Inter, 'Segoe UI', Arial, sans-serif";
+const MONO = "'JetBrains Mono', Consolas, 'Courier New', monospace";
+function el(tag, attrs, parent){ const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; }
+function txt(parent, x, y, s, attrs){ const t = el('text', Object.assign({x, y, style: 'font-variant-ligatures:none'}, attrs || {}), parent); t.textContent = s; return t; }
+
+function setupCanvas(svg){
+  const defs = el('defs', {}, svg);
+  const pat = el('pattern', {id: svg.id + '-dots', width: 22, height: 22, patternUnits: 'userSpaceOnUse'}, defs);
+  el('circle', {cx: 2, cy: 2, r: 1.2, fill: '#d5d9e0'}, pat);
+  const f = el('filter', {id: svg.id + '-sh', x: '-10%', y: '-10%', width: '130%', height: '140%'}, defs);
+  el('feDropShadow', {dx: 0, dy: 3, stdDeviation: 4, 'flood-color': '#1f2a44', 'flood-opacity': .14}, f);
+  const vb = svg.viewBox.baseVal;
+  el('rect', {x: 0, y: 0, width: vb.width, height: vb.height, fill: '#fbfbfc'}, svg);
+  el('rect', {x: 0, y: 0, width: vb.width, height: vb.height, fill: `url(#${svg.id}-dots)`}, svg);
+  return { edges: el('g', {}, svg), nodes: el('g', {}, svg), deco: el('g', {}, svg), labels: el('g', {}, svg) };
+}
+
+const PALETTE = {
+  yellow: ['#FFF6C7', '#FFD43B', '#8a6d00'],
+  blue:   ['#E3EEFF', '#7DAEF8', '#1d4f99'],
+  sky:    ['#EAF4FF', '#A8CCFB', '#1d4f99'],
+  green:  ['#E2F7E7', '#69C985', '#1b6b34'],
+  purple: ['#EFE7FF', '#A98BF5', '#4b2ea3'],
+  orange: ['#FFEADB', '#FFA463', '#8a3b00'],
+  red:    ['#FFE3E3', '#F27474', '#8f1d1d'],
+  teal:   ['#DBF7EF', '#45C9A4', '#0d6650'],
+  pink:   ['#FDE6F4', '#EA82C0', '#8a1e5c'],
+  gray:   ['#EFF1F4', '#A9B1BD', '#3d4450']
+};
+
+function classBox(g, svgId, b){
+  const [body, head, ink] = PALETTE[b.c];
+  const LH = 17, PAD = 8, headH = b.st ? 48 : 34;
+  const fH = b.f.length ? b.f.length * LH + PAD * 2 : 0;
+  const mH = b.m.length ? b.m.length * LH + PAD * 2 : 0;
+  const h = headH + fH + mH;
+  const grp = el('g', {transform: `translate(${b.x},${b.y})`, filter: `url(#${svgId}-sh)`}, g);
+  el('rect', {width: b.w, height: h, rx: 12, fill: body, stroke: head, 'stroke-width': 1.5}, grp);
+  el('path', {d: `M0 12 A12 12 0 0 1 12 0 H${b.w - 12} A12 12 0 0 1 ${b.w} 12 V${headH} H0 Z`, fill: head}, grp);
+  if (b.st) txt(grp, b.w / 2, 18, b.st, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 11.5, 'font-style': 'italic', fill: '#1f2328', opacity: .75});
+  txt(grp, b.w / 2, b.st ? 38 : 23, b.name, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 16, 'font-weight': 800, fill: '#1f2328', 'font-style': b.abs ? 'italic' : 'normal'});
+  let y = headH;
+  if (b.f.length){
+    b.f.forEach((s, i) => txt(grp, 12, y + PAD + LH * (i + 1) - 4, s, {'font-family': MONO, 'font-size': 12.5, fill: ink}));
+    y += fH;
+    if (b.m.length) el('line', {x1: 0, y1: y, x2: b.w, y2: y, stroke: head, 'stroke-width': 1}, grp);
+  }
+  b.m.forEach((s, i) => txt(grp, 12, y + PAD + LH * (i + 1) - 4, s, {'font-family': MONO, 'font-size': 12.5, fill: '#1f2328'}));
+  b.h = h;
+}
+
+function roundedPath(pts, r){
+  if (pts.length < 3) return `M${pts[0][0]} ${pts[0][1]} L${pts[1][0]} ${pts[1][1]}`;
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++){
+    const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
+    const l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    const ax = cx - (cx - px) / l1 * rr, ay = cy - (cy - py) / l1 * rr;
+    const bx = cx + (nx - cx) / l2 * rr, by = cy + (ny - cy) / l2 * rr;
+    d += ` L${ax} ${ay} Q${cx} ${cy} ${bx} ${by}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L${last[0]} ${last[1]}`;
+}
+function unit(a, b){ const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
+
+function edge(L, e){
+  const color = e.color || '#4a5263';
+  const dashed = e.kind === 'dep';
+  el('path', {d: roundedPath(e.p, 14), fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-dasharray': dashed ? '6 5' : 'none', 'stroke-linecap': 'round'}, L.edges);
+  const p0 = e.p[0], p1 = e.p[1], pn = e.p[e.p.length - 1], pm = e.p[e.p.length - 2];
+  if (e.kind === 'comp' || e.kind === 'agg'){
+    const [ux, uy] = unit(p0, p1), vx = -uy, vy = ux;
+    const pt = (a, b) => `${p0[0] + ux * a + vx * b},${p0[1] + uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(9, 6), pt(18, 0), pt(9, -6)].join(' '), fill: e.kind === 'comp' ? color : '#ffffff', stroke: color, 'stroke-width': 1.6}, L.deco);
+  }
+  if (e.kind === 'inh'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(16, 9), pt(16, -9)].join(' '), fill: '#ffffff', stroke: color, 'stroke-width': 1.6}, L.deco);
+  }
+  if (e.kind === 'dep' || e.kind === 'assoc'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polyline', {points: [pt(12, 7), pt(0, 0), pt(12, -7)].join(' '), fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, L.deco);
+  }
+  if (e.kind === 'flow'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(12, 6), pt(12, -6)].join(' '), fill: color}, L.deco);
+  }
+  if (e.kind === 'merge') el('circle', {cx: pn[0], cy: pn[1], r: 4, fill: color}, L.deco);
+  if (e.label) label(L, e.label[0], e.label[1], e.label[2], e.labelColor, e.labelSize);
+}
+function label(L, x, y, s, color, size){
+  const t = txt(L.labels, x, y + (size ? size / 3 : 4), s, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': size || 12, 'font-weight': 600, fill: color || '#3d4450'});
+  const bb = t.getBBox();
+  const r = el('rect', {x: bb.x - 7, y: bb.y - 3, width: bb.width + 14, height: bb.height + 6, rx: 9, fill: '#ffffff', stroke: '#d9dde4'});
+  L.labels.insertBefore(r, t);
+}
+function sticky(L, svgId, x, y, w, h, color, title, lines, rot, fs){
+  fs = fs || 13;
+  const g = el('g', {transform: `translate(${x},${y}) rotate(${rot || 0})`, filter: `url(#${svgId}-sh)`}, L.nodes);
+  el('rect', {width: w, height: h, rx: 4, fill: color}, g);
+  txt(g, 14, 12 + fs + 1, title, {'font-family': FONT, 'font-size': fs + 1, 'font-weight': 800, fill: '#1f2328'});
+  lines.forEach((s, i) => txt(g, 14, 24 + fs * 2 + i * fs * 1.45, s, {'font-family': FONT, 'font-size': fs, fill: '#2f3540'}));
+  return g;
+}
+
+
+
+/* ---------- class diagram ---------- */
+(function(){
+  const svg = document.getElementById('classSvg');
+  const L = setupCanvas(svg);
+  txt(L.labels, 40, 34, 'Rate Limiter — Class Diagram', {'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+  const boxes = [
+    {name: 'User', x: 40, y: 70, w: 240, c: 'sky', f: ['- userId: String', '- tier: UserTier'], m: ['+ getUserId() / getTier()']},
+    {name: 'UserTier', st: '«enum»', x: 40, y: 260, w: 240, c: 'sky', f: ['FREE', 'PREMIUM'], m: []},
+    {name: 'RateLimiterService', st: '«service · facade»', x: 360, y: 70, w: 440, c: 'yellow', f: ['- rateLimiters: Map<UserTier, RateLimiter>'], m: ['+ RateLimiterService()  // FREE→TB, PREMIUM→FW', '+ allowRequest(user): boolean']},
+    {name: 'RateLimiterFactory', st: '«factory»', x: 900, y: 70, w: 420, c: 'orange', f: [], m: ['+ createRateLimiter(type, config): RateLimiter']},
+    {name: 'RateLimiter', st: '«abstract»', abs: true, x: 360, y: 440, w: 440, c: 'purple', f: ['# config: RateLimitConfig', '# type: RateLimitType'], m: ['+ allowRequest(userId): boolean  «abstract»']},
+    {name: 'RateLimitConfig', x: 880, y: 450, w: 280, c: 'green', f: ['- maxRequests: int', '- windowInSeconds: int'], m: []},
+    {name: 'RateLimitType', st: '«enum»', x: 1220, y: 440, w: 240, c: 'orange', f: ['TOKEN_BUCKET', 'FIXED_WINDOW', 'SLIDING_WINDOW_LOG', 'LEAKY_BUCKET  ✗', 'SLIDING_WINDOW_COUNTER  ✗'], m: []},
+    {name: 'TokenBucketRateLimiter', x: 30, y: 680, w: 430, c: 'purple', f: ['- tokens: ConcurrentHashMap<String, Integer>', '- lastRefillTime: ConcurrentHashMap<String, Long>'], m: ['+ allowRequest(userId)', '- refillTokens(userId, now): int']},
+    {name: 'FixedWindowRateLimiter', x: 500, y: 680, w: 440, c: 'purple', f: ['- requestCount: ConcurrentHashMap<String, Integer>', '- windowStart: HashMap<String, Long>   ⚠'], m: ['+ allowRequest(userId)']},
+    {name: 'SlidingWindowLogRateLimiter', x: 980, y: 680, w: 470, c: 'purple', f: ['- requestLog: ConcurrentHashMap<String, Queue<Long>>'], m: ['+ allowRequest(userId)']}
+  ];
+  boxes.forEach(b => classBox(L.nodes, svg.id, b));
+  /* User 70..187, UserTier 260..358, Service 70..201, Factory 70..151, RateLimiter 440..571,
+     Config 450..534, Type 440..589, TB 680..814, FW 680..797, SL 680..780 */
+  const E = [
+    {kind: 'dep',   p: [[360, 130], [280, 130]], label: [320, 112, 'uses']},
+    {kind: 'assoc', p: [[160, 187], [160, 260]], label: [160, 223, 'has a']},
+    {kind: 'dep',   p: [[800, 110], [900, 110]], label: [850, 92, 'uses']},
+    {kind: 'comp',  p: [[580, 201], [580, 440]], label: [580, 320, 'has many']},
+    {kind: 'dep',   p: [[960, 151], [960, 400], [760, 400], [760, 440]], label: [860, 400, 'creates']},
+    {kind: 'dep',   p: [[1290, 151], [1290, 440]], label: [1290, 300, 'uses']},
+    {kind: 'agg',   p: [[800, 490], [880, 490]], label: [840, 472, 'has a']},
+    {kind: 'assoc', p: [[800, 556], [1220, 556]], label: [1010, 556, 'has a']},
+    {kind: 'inh',   p: [[245, 680], [245, 630], [450, 630], [450, 571]], label: [345, 630, 'is a']},
+    {kind: 'inh',   p: [[680, 680], [680, 571]], label: [680, 628, 'is a']},
+    {kind: 'inh',   p: [[1215, 680], [1215, 630], [770, 630], [770, 571]], label: [1000, 630, 'is a']}
+  ];
+  E.forEach(e => edge(L, e));
+
+  // legend
+  const lg = el('g', {transform: 'translate(1150,840)', filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+  el('rect', {width: 300, height: 246, rx: 12, fill: '#ffffff', stroke: '#dfe3ea'}, lg);
+  txt(lg, 16, 28, 'Legend', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#1f2328'});
+  const LL = {edges: lg, deco: lg, labels: lg};
+  const items = [['comp', 'Composition (owns, same lifetime)'], ['agg', 'Aggregation (has, lives outside)'], ['assoc', 'Association (knows about)'], ['dep', 'Dependency (uses / creates)'], ['inh', 'Inheritance (is-a)']];
+  items.forEach(([k, s], i) => {
+    const y = 60 + i * 36;
+    edge(LL, {kind: k, p: [[18, y], [72, y]]});
+    txt(lg, 86, y + 4, s, {'font-family': FONT, 'font-size': 12.5, fill: '#2f3540'});
+  });
+  txt(lg, 16, 234, '- private   + public   # protected', {'font-family': MONO, 'font-size': 11.5, fill: '#5b6471'});
+
+  // sticky notes
+  sticky(L, svg.id, 40, 870, 330, 130, '#FFF3A3', '🧩 Strategy', ['Service calls allowRequest().', 'It never knows the algorithm.', 'New algorithm = one new class.'], -1, 15);
+  sticky(L, svg.id, 410, 870, 330, 130, '#D3F5E1', '🔒 compute() per user', ['Read, decide, write in one step.', 'Other users run in parallel.', '20 threads → exactly 10 pass.'], 1, 15);
+  sticky(L, svg.id, 780, 870, 330, 130, '#FFE3E3', '⚠ FixedWindow bug', ['windowStart is never written,', 'so the count never resets.', 'Also: plain HashMap, many users.'], 0, 15);
+})();
+
+
+/* ---------- flowchart ---------- */
+(function(){
+  const svg = document.getElementById('flowSvg');
+  const L = setupCanvas(svg);
+  txt(L.labels, 30, 30, 'allowRequest():  Token Bucket (FREE)  and  Fixed Window (PREMIUM)', {'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+  function node(n){
+    const [body, head] = PALETTE[n.c];
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+    const x = n.x - n.w / 2, y = n.y - n.h / 2;
+    if (n.shape === 'dec') el('polygon', {points: n.x + ',' + y + ' ' + (x + n.w) + ',' + n.y + ' ' + n.x + ',' + (y + n.h) + ' ' + x + ',' + n.y, fill: body, stroke: head, 'stroke-width': 2}, g);
+    else el('rect', {x, y, width: n.w, height: n.h, rx: n.shape === 'term' ? n.h / 2 : 10, fill: body, stroke: head, 'stroke-width': 2}, g);
+    const lines = n.t.split('\n');
+    lines.forEach((s, i) => txt(g, n.x, n.y + 5 + (i - (lines.length - 1) / 2) * 18, s, {'text-anchor': 'middle', 'font-family': n.mono ? MONO : FONT, 'font-size': n.mono ? 13 : 14, 'font-weight': n.mono ? 500 : 700, fill: '#1f2328'}));
+  }
+  const N = [
+    // service + token bucket (left column, x = 250)
+    {x: 250, y: 75,  w: 300, h: 46, shape: 'term', c: 'purple', t: 'allowRequest(user)', mono: true},
+    {x: 250, y: 155, w: 340, h: 46, c: 'blue', t: 'limiter = rateLimiters.get(tier)', mono: true},
+    {x: 250, y: 260, w: 240, h: 96, shape: 'dec', c: 'yellow', t: 'limiter ==\nnull ?', mono: true},
+    {x: 500, y: 260, w: 170, h: 58, c: 'red', t: 'throw\nIllegalArgument'},
+    {x: 250, y: 370, w: 340, h: 50, c: 'blue', t: 'limiter.allowRequest(userId)', mono: true},
+    {x: 250, y: 450, w: 340, h: 56, c: 'orange', t: 'tokens.compute(userId, …)\nlocks this user', mono: true},
+    {x: 250, y: 540, w: 340, h: 60, c: 'green', t: 'refill = elapsedSec / (window/max)\ntokens = min(max, tokens + refill)', mono: true},
+    {x: 250, y: 655, w: 240, h: 100, shape: 'dec', c: 'yellow', t: 'tokens > 0 ?', mono: true},
+    {x: 510, y: 655, w: 170, h: 58, c: 'red', t: 'false\n(caller: 429)'},
+    {x: 250, y: 780, w: 300, h: 50, c: 'green', t: 'tokens - 1  →  true', mono: true},
+    {x: 250, y: 865, w: 300, h: 46, shape: 'term', c: 'green', t: 'return allowed.get()', mono: true},
+    // fixed window (right column, x = 820)
+    {x: 820, y: 75,  w: 340, h: 46, shape: 'term', c: 'purple', t: 'FixedWindow.allowRequest(id)', mono: true},
+    {x: 820, y: 155, w: 340, h: 46, c: 'blue', t: 'w = now / 1000 / window', mono: true},
+    {x: 820, y: 230, w: 340, h: 46, c: 'orange', t: 'requestCount.compute(id, …)', mono: true},
+    {x: 820, y: 340, w: 220, h: 100, shape: 'dec', c: 'yellow', t: 'w != stored\nwindow ?', mono: true},
+    {x: 1035, y: 340, w: 150, h: 76, c: 'green', t: 'stored = w\ncount = 1\n→ true', mono: true},
+    {x: 820, y: 480, w: 220, h: 100, shape: 'dec', c: 'yellow', t: 'count <\nmax ?', mono: true},
+    {x: 1035, y: 480, w: 150, h: 50, c: 'red', t: 'false'},
+    {x: 820, y: 600, w: 260, h: 50, c: 'green', t: 'count + 1  →  true', mono: true}
+  ];
+  N.forEach(node);
+  sticky(L, svg.id, 640, 670, 450, 120, '#FFE3E3', '⚠ What the Java code really does', ['stored = windowStart.getOrDefault(id, w) — for a new', 'user that IS w, and put() runs only on a change.', 'So stored is never written: the count never resets.'], 0, 14);
+  sticky(L, svg.id, 640, 815, 450, 100, '#D3F5E1', '🔒 compute() = per-user lock', ['Read, decide, write in one step. Other users', 'run in parallel. 20 threads → exactly 10 pass.'], 0, 14);
+  const F = [
+    {kind: 'flow', p: [[250, 98], [250, 132]]},
+    {kind: 'flow', p: [[250, 178], [250, 212]]},
+    {kind: 'flow', p: [[370, 260], [415, 260]], label: [392, 242, 'yes'], labelColor: '#cf222e'},
+    {kind: 'flow', p: [[250, 308], [250, 345]], label: [274, 326, 'no'], labelColor: '#1a7f37'},
+    {kind: 'flow', p: [[250, 395], [250, 422]]},
+    {kind: 'flow', p: [[250, 478], [250, 510]]},
+    {kind: 'flow', p: [[250, 570], [250, 605]]},
+    {kind: 'flow', p: [[250, 705], [250, 755]], label: [276, 730, 'yes'], labelColor: '#1a7f37'},
+    {kind: 'flow', p: [[370, 655], [425, 655]], label: [397, 637, 'no'], labelColor: '#cf222e'},
+    {kind: 'flow', p: [[250, 805], [250, 842]]},
+    {kind: 'flow', p: [[510, 684], [510, 865], [400, 865]]},
+    {kind: 'flow', p: [[100, 865], [50, 865], [50, 75], [100, 75]], label: [50, 480, 'next call'], labelColor: '#5b5bd6'},
+    {kind: 'flow', p: [[820, 98], [820, 132]]},
+    {kind: 'flow', p: [[820, 178], [820, 207]]},
+    {kind: 'flow', p: [[820, 253], [820, 290]]},
+    {kind: 'flow', p: [[930, 340], [960, 340]], label: [945, 318, 'yes'], labelColor: '#1a7f37'},
+    {kind: 'flow', p: [[820, 390], [820, 430]], label: [844, 410, 'no'], labelColor: '#5b6471'},
+    {kind: 'flow', p: [[930, 480], [960, 480]], label: [945, 458, 'no'], labelColor: '#cf222e'},
+    {kind: 'flow', p: [[820, 530], [820, 575]], label: [846, 552, 'yes'], labelColor: '#1a7f37'}
+  ];
+  F.forEach(e => edge(L, e));
+})();
+
+
+/* ---------- interview flow ---------- */
+(function(){
+  const svg = document.getElementById('stepsSvg');
+  const L = setupCanvas(svg);
+  const X = 440, W = 260, H = 64;
+  const steps = [
+    {t: 'Understand the system', c: 'gray', y: 40, href: '#overview'},
+    {t: 'Requirement gathering', c: 'yellow', y: 170, href: '#requirements'},
+    {t: 'Core entities + breakdown', c: 'red', y: 320, href: '#entities'},
+    {t: 'Class diagram with flow', c: 'purple', y: 470, href: '#classes'},
+    {t: 'Working code', c: 'gray', y: 610, href: '#code'}
+  ];
+  steps.forEach((st, i) => {
+    const [body, head] = PALETTE[st.c];
+    const a = el('a', {href: st.href}, L.nodes);
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)', style: 'cursor:pointer'}, a);
+    el('rect', {x: X, y: st.y, width: W, height: H, rx: 10, fill: body, stroke: head, 'stroke-width': 2.5}, g);
+    txt(g, X + W / 2, st.y + H / 2 + 6, st.t, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 17, 'font-weight': 800, fill: '#1f2328'});
+    if (i) edge(L, {kind: 'flow', p: [[X + W / 2, steps[i - 1].y + H], [X + W / 2, st.y]], color: '#1f2328'});
+  });
+
+  // the 3 requirement buckets
+  const ry = 170 + H / 2;
+  sticky(L, svg.id, 790, 20, 380, 110, '#FFF3A3', '① Extensibility (new features)', ['New algorithm → RateLimiter subclass', 'New tier → enum value + config', 'Two limits → CompositeRateLimiter'], 0);
+  sticky(L, svg.id, 790, 150, 380, 110, '#D3F5E1', '② Dynamic (user input)', ['User + tier on every call', 'Tier → (algorithm, max, window)', 'Reject max ≤ 0, window ≤ 0'], 0);
+  sticky(L, svg.id, 790, 280, 380, 110, '#FFE3E3', '③ High traffic (concurrency)', ['Needed: many threads, one user', 'compute() locks one user only', 'Many servers → counters in Redis'], 0);
+  [75, 205, 335].forEach(y => edge(L, {kind: 'dep', p: [[X + W, ry], [745, ry], [745, y], [790, y]]}));
+
+  // side notes per step
+  sticky(L, svg.id, 40, 22, 340, 100, '#E3EEFF', 'Picture a rate limiter', ['allowRequest(user) → true / false', 'FREE 10/min · PREMIUM 100/min'], 0);
+  edge(L, {kind: 'dep', p: [[X, 72], [380, 72]]});
+  sticky(L, svg.id, 40, 290, 340, 120, '#EFE7FF', 'Nouns → classes', ['Service, User, UserTier, Config', 'RateLimiter → TokenBucket,', 'FixedWindow, SlidingWindowLog'], 0);
+  edge(L, {kind: 'dep', p: [[X, 352], [380, 352]]});
+  sticky(L, svg.id, 790, 455, 380, 92, '#EFF1F4', 'Relationships + flow', ['has many → Service has many RateLimiters', 'is a → TokenBucket is a RateLimiter'], 0);
+  edge(L, {kind: 'dep', p: [[X + W, 502], [790, 502]]});
+  sticky(L, svg.id, 790, 595, 380, 92, '#EFF1F4', 'Build bottom-up', ['enums, Config, User → RateLimiter', '→ 3 algorithms → Factory → Service'], 0);
+  edge(L, {kind: 'dep', p: [[X + W, 642], [790, 642]]});
+
+  // which round covers which steps
+  txt(L.labels, 40, 560, 'LLD round', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#5b5bd6'});
+  txt(L.labels, 40, 582, 'Requirements → Entities → Class diagram', {'font-family': FONT, 'font-size': 13, fill: '#2f3540'});
+  txt(L.labels, 40, 620, 'Machine coding round', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#e8590c'});
+  txt(L.labels, 40, 642, 'Entities → Working code', {'font-family': FONT, 'font-size': 13, fill: '#2f3540'});
+})();
+
+
+/* ---------- revision diagram ---------- */
+(function(){
+  const svg = document.getElementById('revSvg');
+  const L = setupCanvas(svg);
+  const FLOW = '#5b5bd6', STRUCT = '#9aa3b2';
+  function box(x, y, w, h, c, name, sub){
+    const [body, head] = PALETTE[c];
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+    el('rect', {x, y, width: w, height: h, rx: 12, fill: body, stroke: head, 'stroke-width': 2.5}, g);
+    txt(g, x + w / 2, y + (sub ? 32 : h / 2 + 7), name, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+    if (sub) txt(g, x + w / 2, y + 56, sub, {'text-anchor': 'middle', 'font-family': MONO, 'font-size': 14, fill: '#3d4450'});
+  }
+  box(20, 40, 190, 72, 'gray', 'Client', 'user1 · FREE');
+  box(400, 40, 220, 72, 'yellow', 'Service', 'tier → limiter');
+  box(770, 40, 210, 72, 'purple', 'RateLimiter', 'TokenBucket');
+  box(770, 220, 210, 72, 'green', 'User state', 'user → tokens');
+  box(20, 220, 190, 72, 'orange', 'Factory', 'at startup');
+
+  // structure (grey)
+  [
+    {kind: 'comp', p: [[600, 40], [600, 18], [875, 18], [875, 40]]},
+    {kind: 'dep',  p: [[510, 112], [510, 256], [210, 256]]}
+  ].forEach(e => edge(L, Object.assign({color: STRUCT}, e)));
+
+  // flow: numbered calls for one request (purple)
+  [
+    {p: [[210, 62], [400, 62]], label: [305, 62, '1 · allowRequest(user)']},
+    {p: [[620, 62], [770, 62]], label: [695, 62, '2 · allowRequest(id)']},
+    {p: [[830, 112], [830, 220]], label: [830, 150, '3 · compute(id)']},
+    {p: [[925, 220], [925, 112]], label: [925, 186, '4 · refill, take 1']},
+    {p: [[770, 96], [620, 96]], label: [695, 96, '5 · true / false']},
+    {p: [[400, 96], [210, 96]], label: [305, 96, '6 · 200 or 429']}
+  ].forEach(e => edge(L, {kind: 'flow', p: e.p, color: FLOW, label: e.label, labelColor: FLOW, labelSize: 13}));
+
+  // notes
+  sticky(L, svg.id, 670, 330, 300, 120, '#FFF3A3', '💡 Key idea', ['Service picks WHICH limiter.', 'Limiter keeps per-user state.', 'compute() = one user, atomic.'], 1, 15);
+  sticky(L, svg.id, 40, 340, 290, 120, '#D3F5E1', '🪣 Token bucket', ['interval = window / max', 'tokens += elapsed / interval', 'cap at max; take 1 or block'], -1, 15);
+  sticky(L, svg.id, 360, 340, 280, 120, '#FDE6F4', '🪟 Windows', ['fixed: count per window ID', 'log: drop old, then count'], 0, 15);
+
+  // legend
+  const lg = el('g', {transform: 'translate(40,510)'}, L.labels);
+  el('line', {x1: 0, y1: 10, x2: 44, y2: 10, stroke: STRUCT, 'stroke-width': 2.5}, lg);
+  txt(lg, 54, 16, 'structure: has-a / creates', {'font-family': FONT, 'font-size': 17, fill: '#3d4450'});
+  el('line', {x1: 0, y1: 42, x2: 44, y2: 42, stroke: FLOW, 'stroke-width': 2.5}, lg);
+  txt(lg, 54, 48, '1 → 6  calls for one request of a FREE user', {'font-family': FONT, 'font-size': 17, 'font-weight': 700, fill: FLOW});
+})();
+
+/* ---------- PNG export + fullscreen ---------- */
+document.querySelectorAll('[data-png]').forEach(b => b.addEventListener('click', () => {
+  const svg = document.getElementById(b.dataset.png);
+  const vb = svg.viewBox.baseVal, k = 2;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute('width', vb.width); clone.setAttribute('height', vb.height);
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = vb.width * k; c.height = vb.height * k;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fbfbfc'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = b.dataset.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
+  };
+  img.src = src;
+}));
+document.querySelectorAll('[data-fs]').forEach(b => b.addEventListener('click', () => {
+  const f = document.getElementById(b.dataset.fs);
+  if (document.fullscreenElement) document.exitFullscreen(); else f.requestFullscreen && f.requestFullscreen();
+}));
+
+/* ---------- rate limiter simulator (mirrors the three Java limiters) ---------- */
+const rLog = document.getElementById('rLog');
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const NAMES = {TOKEN_BUCKET: 'Token bucket', FIXED_WINDOW: 'Fixed window', SLIDING_WINDOW_LOG: 'Sliding log'};
+const CLS = {TOKEN_BUCKET: 'TokenBucketRateLimiter', FIXED_WINDOW: 'FixedWindowRateLimiter', SLIDING_WINDOW_LOG: 'SlidingWindowLogRateLimiter'};
+let R;
+function rNew(){
+  R = {algo: document.getElementById('rAlgo').value, max: +document.getElementById('rMax').value,
+       win: +document.getElementById('rWin').value, bug: document.getElementById('rBug').checked,
+       now: 0, users: new Map(), flash: null};
+}
+function st(u){
+  if (!R.users.has(u)) R.users.set(u, {tokens: R.max, lastU: null, count: 0, stored: null, log: [], hist: []});
+  return R.users.get(u);
+}
+const fmt = x => (Math.round(x * 10) / 10) + 's';
+// time in token units: lastU = lastRefill * max, so interval = win / max needs no floats
+function allow(u, out){
+  const s = st(u), max = R.max, win = R.win, now = R.now;
+  if (R.algo === 'TOKEN_BUCKET'){
+    if (s.lastU === null) s.lastU = now * max;                       // putIfAbsent(userId, now)
+    const n = Math.floor((now * max - s.lastU) / win);               // elapsed / (window / max)
+    const before = s.tokens;
+    s.tokens = Math.min(max, s.tokens + n);
+    if (n > 0){
+      if (R.bug) s.lastU = now * max;                                // Java: lastRefill = now
+      else s.lastU = s.tokens === max ? now * max : s.lastU + n * win;
+      if (s.tokens > before) out.push('  refill +' + (s.tokens - before) + ' → ' + s.tokens + ' tokens');
+    }
+    if (s.tokens > 0){ s.tokens--; return true; }
+    return false;
+  }
+  if (R.algo === 'FIXED_WINDOW'){
+    const w = Math.floor(now / win);
+    if (R.bug){
+      const last = s.stored === null ? w : s.stored;                 // getOrDefault(id, current)
+      if (last !== w){ s.stored = w; s.count = 1; return true; }     // never runs: stored stays null
+    } else if (s.stored !== w){
+      if (s.stored !== null) out.push('  new window [' + w * win + 's, ' + (w + 1) * win + 's) → count reset');
+      s.stored = w; s.count = 0;
+    }
+    if (s.count < max){ s.count++; return true; }
+    return false;
+  }
+  let dropped = 0;
+  while (s.log.length && now - s.log[0] >= win){ s.log.shift(); dropped++; }
+  if (dropped) out.push('  dropped ' + dropped + ' old timestamp' + (dropped > 1 ? 's' : ''));
+  if (s.log.length < max){ s.log.push(now); return true; }
+  return false;
+}
+function send(u, n, out){
+  let ok = 0;
+  for (let i = 0; i < n; i++){
+    const sub = [], a = allow(u, sub);
+    if (n === 1 || i === 0) sub.forEach(x => out.push(x));
+    st(u).hist.push(a); if (a) ok++;
+  }
+  R.flash = u;
+  return ok;
+}
+const q = s => '"' + s + '"';
+function run(line, out){
+  const p = line.split(/\s+/), cmd = p[0].toLowerCase();
+  if (cmd === 'help'){
+    out.push('req [user]          one request (default user1)', 'burst N [user]      N requests at the same time', 'tick Ns             move the clock forward', 'reset               new limiter, empty state');
+    return '';
+  }
+  if (cmd === 'req'){
+    const u = p[1] || 'user1', a = send(u, 1, out) === 1;
+    out.push(a ? 'true    (allowed)' : 'false   (blocked → HTTP 429)');
+    return 'limiter.allowRequest(' + q(u) + ')';
+  }
+  if (cmd === 'burst'){
+    const n = Math.max(1, Math.min(200, parseInt(p[1], 10) || 5)), u = p[2] || 'user1';
+    const ok = send(u, n, out);
+    out.push(n + ' sent at t=' + R.now + 's: ' + ok + ' allowed, ' + (n - ok) + ' blocked');
+    return n + ' × limiter.allowRequest(' + q(u) + ')';
+  }
+  if (cmd === 'tick'){
+    const m = /^(\d+)s?$/.exec(p[1] || '1'), n = m ? +m[1] : 1;
+    R.now += n; out.push('t = ' + R.now + 's');
+    return 'clock moves ' + n + ' s';
+  }
+  out.push('unknown command — try help');
+  return '';
+}
+function rLogEntry(cmd, out, call){
+  const li = document.createElement('li');
+  li.innerHTML = '<span class="fs-c">' + esc(cmd) + '</span>' + (out.length ? '<pre class="fs-o">' + esc(out.join('\n')) + '</pre>' : '') + (call ? '<span class="call">' + esc(call) + '</span>' : '');
+  rLog.prepend(li);
+}
+function viewOf(u, s){
+  const max = R.max, win = R.win, now = R.now;
+  let vis = '', sub = '';
+  const dots = n => max <= 12 ? '<div class="tok">' + Array.from({length: max}, (_, i) => '<i class="' + (i < n ? 'on' : '') + '"></i>').join('') + '</div>'
+                              : '<div class="rlbar"><b style="width:' + (n / max * 100) + '%"></b></div>';
+  if (R.algo === 'TOKEN_BUCKET'){
+    // show what a request right now would see, without changing state
+    let t = s.tokens, lastU = s.lastU === null ? now * max : s.lastU;
+    const n = Math.floor((now * max - lastU) / win);
+    t = Math.min(max, t + n);
+    if (n > 0) lastU = R.bug ? now * max : (t === max ? now * max : lastU + n * win);
+    vis = dots(t);
+    const next = t < max ? (win - ((now * max - lastU) % win)) / max : 0;
+    sub = 'tokens ' + t + '/' + max + ' · +1 every ' + fmt(win / max) + (t < max ? ' · next in ' + fmt(next) : ' · full');
+  } else if (R.algo === 'FIXED_WINDOW'){
+    const w = Math.floor(now / win);
+    const cnt = R.bug ? s.count : (s.stored === w ? s.count : 0);
+    vis = dots(max - cnt);
+    sub = 'count ' + cnt + '/' + max + ' · window [' + w * win + 's, ' + (w + 1) * win + 's)' +
+          (R.bug ? ' · stored window: ' + (s.stored === null ? 'never set → never resets' : s.stored) : ' · resets in ' + ((w + 1) * win - now) + 's');
+  } else {
+    const live = s.log.filter(x => now - x < win);
+    vis = dots(max - live.length) + '<div class="ts">' + live.slice(-16).map(x => '<span>t=' + x + '</span>').join('') + (live.length > 16 ? '<span>+' + (live.length - 16) + '</span>' : '') + '</div>';
+    sub = live.length + '/' + max + ' in the last ' + win + 's' + (live.length ? ' · oldest leaves in ' + (live[0] + win - now) + 's' : '');
+  }
+  const hist = s.hist.slice(-48).map(a => '<i class="' + (a ? 'ok' : 'no') + '"></i>').join('');
+  return '<div class="rlu' + (u === R.flash ? ' flash' : '') + '"><div class="rlu-h"><span>' + esc(u) + '</span><span class="m">' + (R.algo === 'TOKEN_BUCKET' ? 'tokens left' : 'quota left') + '</span></div>' +
+         vis + '<div class="rlsub">' + esc(sub) + '</div>' + (hist ? '<div class="hist" title="last requests: green allowed, red blocked">' + hist + '</div>' : '') + '</div>';
+}
+function rRender(){
+  document.getElementById('rInfo').textContent = NAMES[R.algo] + ' · ' + R.max + ' per ' + R.win + 's · t=' + R.now + 's';
+  const box = document.getElementById('rUsers');
+  box.innerHTML = R.users.size ? [...R.users].map(([u, s]) => viewOf(u, s)).join('') : '<div class="rlempty">No requests yet. Click <b>req</b> or <b>burst 10</b>.</div>';
+  R.flash = null;
+}
+function rReset(){
+  rNew(); rLog.innerHTML = '';
+  rLogEntry('# ready: empty limiter', [], 'RateLimiterFactory.createRateLimiter(RateLimitType.' + R.algo + ', new RateLimitConfig(' + R.max + ', ' + R.win + '))  // ' + CLS[R.algo] + (R.bug ? ', Java bugs on' : ''));
+  rRender();
+}
+function rExec(line){
+  line = line.trim();
+  if (!line) return;
+  if (line === 'reset'){ rReset(); return; }
+  const out = [], call = run(line, out);
+  rLogEntry(line, out, call);
+  rRender();
+}
+document.getElementById('rForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const inp = document.getElementById('rIn');
+  rExec(inp.value); inp.value = '';
+});
+document.querySelectorAll('#rEx .btn').forEach(b => b.addEventListener('click', () => rExec(b.textContent)));
+['rAlgo', 'rMax', 'rWin', 'rBug'].forEach(id => document.getElementById(id).addEventListener('change', rReset));
+rReset();
+
+/* ---------- code explorer ---------- */
+(function(){
+  const data = JSON.parse(document.getElementById('repoFiles').textContent);
+  const byPath = {}; data.files.forEach(f => byPath[f.path] = f);
+  const MAIN = data.main || 'Main.java';
+  const tree = document.getElementById('ideTree'), tabsEl = document.getElementById('ideTabs');
+  const codeEl = document.getElementById('ideCode'), gut = document.getElementById('ideGutter');
+  const title = document.getElementById('ideTitle'), badge = document.getElementById('ideBadge');
+  document.getElementById('ideCnt').textContent = data.files.length;
+  let open = [], current = null;
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+  // build folder tree
+  const root = {dirs: {}, files: []};
+  data.files.forEach(f => {
+    const parts = f.path.split('/'); let n = root;
+    parts.slice(0, -1).forEach(d => n = n.dirs[d] = n.dirs[d] || {dirs: {}, files: []});
+    n.files.push(f.path);
+  });
+  function render(node, parent){
+    Object.keys(node.dirs).sort().forEach(d => {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'ide-row open';
+      row.innerHTML = `<span class="car">▸</span>📁 ${d}`;
+      const kids = document.createElement('div'); kids.className = 'ide-kids';
+      row.addEventListener('click', () => { kids.hidden = !kids.hidden; row.classList.toggle('open', !kids.hidden); });
+      parent.append(row, kids); render(node.dirs[d], kids);
+    });
+    node.files.sort().forEach(p => {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'ide-row'; row.dataset.path = p;
+      row.innerHTML = `<span class="car"></span>☕ ${p.split('/').pop()}` + (p === MAIN ? '<span class="mb">MAIN</span>' : '');
+      row.title = p;
+      row.addEventListener('click', () => show(p));
+      parent.appendChild(row);
+    });
+  }
+  render(root, tree);
+
+  function show(p){
+    if (!open.includes(p)) open.push(p);
+    current = p;
+    const f = byPath[p], code = f.code.replace(/\n$/, '');
+    codeEl.innerHTML = window.Prism ? Prism.highlight(code, Prism.languages.java, 'java') : esc(code);
+    gut.textContent = code.split('\n').map((_, i) => i + 1).join('\n');
+    document.getElementById('ideScroll').scrollTop = 0;
+    title.textContent = p.split('/').pop(); badge.hidden = p !== MAIN;
+    tree.querySelectorAll('.ide-row[data-path]').forEach(r => r.classList.toggle('on', r.dataset.path === p));
+    tabsEl.innerHTML = '';
+    open.forEach(q => {
+      const t = document.createElement('button'); t.type = 'button'; t.className = 'ide-tab' + (q === p ? ' on' : '');
+      t.innerHTML = `☕ ${q.split('/').pop()} <span class="x" title="Close">✕</span>`;
+      t.addEventListener('click', e => {
+        if (e.target.classList.contains('x')){
+          open = open.filter(x => x !== q);
+          if (!open.length) open = [MAIN];
+          show(q === current ? open[open.length - 1] : current);
+        } else show(q);
+      });
+      tabsEl.appendChild(t);
+    });
+  }
+  show(MAIN);
+
+  document.getElementById('ideCopy').addEventListener('click', e => {
+    navigator.clipboard && navigator.clipboard.writeText(byPath[current].code).then(() => { e.target.textContent = '✓'; setTimeout(() => e.target.textContent = '⧉', 1200); });
+  });
+  document.getElementById('ideFs').addEventListener('click', () => {
+    const ide = document.getElementById('ide');
+    if (document.fullscreenElement) document.exitFullscreen(); else ide.requestFullscreen && ide.requestFullscreen();
+  });
+  const outBox = document.getElementById('ideOut'), outPre = document.getElementById('ideOutPre'), outTab = document.getElementById('ideOutTab');
+  function toggleOut(force){ outBox.hidden = force === undefined ? !outBox.hidden : !force; outTab.classList.toggle('on', !outBox.hidden); }
+  outTab.addEventListener('click', () => { if (!outPre.textContent) outPre.textContent = data.output; toggleOut(); });
+  let timer = null;
+  document.getElementById('ideRun').addEventListener('click', () => {
+    clearInterval(timer); toggleOut(true);
+    const lines = data.output.split('\n'); let i = 0; outPre.textContent = '';
+    timer = setInterval(() => {
+      outPre.textContent += lines.slice(i, i + 12).join('\n') + '\n'; i += 12;
+      outPre.scrollTop = outPre.scrollHeight;
+      if (i >= lines.length) clearInterval(timer);
+    }, 30);
+  });
+})();
+
+/* ---------- flip cards ---------- */
+const fcs = [...document.querySelectorAll('.fc')];
+fcs.forEach(c => c.addEventListener('click', () => c.classList.toggle('open')));
+document.getElementById('fcAll').addEventListener('click', e => {
+  const show = fcs.some(c => !c.classList.contains('open'));
+  fcs.forEach(c => c.classList.toggle('open', show));
+  e.target.textContent = show ? 'Hide all answers' : 'Show all answers';
+});
+
+})();
+</script>
+<script src="problems.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

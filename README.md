@@ -19,12 +19,14 @@ Each walkthrough has requirements, core entities, class and flow diagrams, worki
 | 7 | Elevator System | Medium | [code](src/main/java/org/nailyourinterview/lld/elevator) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/elevator-system.html) | |
 | 8 | Inventory Management System | Medium | [code](src/main/java/org/nailyourinterview/lld/inventory_management) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/inventory-management.html) | |
 | 9 | File System | Medium | [code](src/main/java/org/nailyourinterview/lld/file_system) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/file-system.html) | |
-| 10 | Chess | Medium–Hard | [code](src/main/java/org/nailyourinterview/lld/chess) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/chess.html) | |
-| 11 | Splitwise | Hard | [code](src/main/java/org/nailyourinterview/lld/splitwise) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/splitwise.html) | [watch](https://youtu.be/2QvlBrhLLHc) |
-| 12 | Doctor's Appointment | Medium | [code](src/main/java/org/nailyourinterview/lld/doctors_appointment) | | [watch](https://youtu.be/eh4e1VJ05Gc) |
-| 13 | Customer Issue Resolution | Medium | [code](src/main/java/org/nailyourinterview/lld/customer_support) | | [watch](https://youtu.be/vHwOyuaEtIk) |
-| 14 | Rate Limiter | Medium | [code](src/main/java/org/nailyourinterview/lld/rate_limiter) | | [watch](https://youtu.be/7y0KWxaUn-E) |
-| 15 | HashMap | Medium | [code](src/main/java/org/nailyourinterview/lld/hashmap) | | |
+| 10 | Cache (LRU / LFU) | Medium | [code](src/main/java/org/nailyourinterview/lld/cache) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/cache.html) | |
+| 11 | Rate Limiter | Medium | [code](src/main/java/org/nailyourinterview/lld/rate_limiter) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/rate-limiter.html) | [watch](https://youtu.be/7y0KWxaUn-E) |
+| 12 | Pub-Sub (Message Queue) | Medium–Hard | [code](src/main/java/org/nailyourinterview/lld/pub_sub) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/pub-sub.html) | [watch](https://youtu.be/4BEzgPlLKTo) |
+| 13 | Chess | Medium–Hard | [code](src/main/java/org/nailyourinterview/lld/chess) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/chess.html) | |
+| 14 | Splitwise | Hard | [code](src/main/java/org/nailyourinterview/lld/splitwise) | [walkthrough](https://harikrishna8121999.github.io/java-low-level-design/walkthroughs/splitwise.html) | [watch](https://youtu.be/2QvlBrhLLHc) |
+| 15 | Doctor's Appointment | Medium | [code](src/main/java/org/nailyourinterview/lld/doctors_appointment) | | [watch](https://youtu.be/eh4e1VJ05Gc) |
+| 16 | Customer Issue Resolution | Medium | [code](src/main/java/org/nailyourinterview/lld/customer_support) | | [watch](https://youtu.be/vHwOyuaEtIk) |
+| 17 | HashMap | Medium | [code](src/main/java/org/nailyourinterview/lld/hashmap) | | |
 
 To read a walkthrough offline, open the file in `walkthroughs/` in a browser.
 
@@ -39,3 +41,5 @@ mvn compile exec:java -Dexec.mainClass=org.nailyourinterview.lld.inventory_manag
 ## Credits
 
 The first set of problems and the videos come from [shubhkpatel/Low-Level-Design](https://github.com/shubhkpatel/Low-Level-Design).
+
+Pub-Sub starts from the solutions of [anomaly2104](https://github.com/anomaly2104/low-level-design-messaging-queue-pub-sub) (and their [video](https://youtu.be/4BEzgPlLKTo)) and [aryan-0077](https://github.com/aryan-0077/CWA-LowLevelDesignCode).

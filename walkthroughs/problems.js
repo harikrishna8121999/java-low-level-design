@@ -29,6 +29,15 @@ window.LLD_PROBLEMS = [
   {slug: 'file-system', title: 'File System', icon: '📁', level: 'Medium', read: 25, pkg: 'file_system',
    blurb: 'An in-memory Unix-like tree. Make folders, write files, cd with relative paths, move, delete and search.',
    patterns: ['Composite', 'Strategy (filters)', 'Facade', 'Tree walk']},
+  {slug: 'cache', title: 'Cache (LRU / LFU)', icon: '⚡', level: 'Medium', read: 30, pkg: 'cache',
+   blurb: 'A fixed-size key-value cache. When it is full, LRU, LFU or FIFO picks the key to drop. Entries expire after a TTL. Many threads share it.',
+   patterns: ['Strategy', 'Simple Factory', 'Builder', 'Observer', 'HashMap + linked list']},
+  {slug: 'rate-limiter', title: 'Rate Limiter', icon: '🚦', level: 'Medium', read: 25, pkg: 'rate_limiter',
+   blurb: 'Each user may send N requests per time window. Token bucket, fixed window or sliding log, chosen per tier. Many threads call it at once.',
+   patterns: ['Strategy', 'Simple Factory', 'Facade', 'Per-key atomic update']},
+  {slug: 'pub-sub', title: 'Pub-Sub (Message Queue)', icon: '📬', level: 'Medium–Hard', read: 30, pkg: 'pub_sub',
+   blurb: 'A small in-memory Kafka. Publishers append to a topic. Every subscriber reads it in order, at its own speed, and can replay. One lock and one condition per topic.',
+   patterns: ['Observer', 'Monitor Object', 'Producer–Consumer', 'Strategy (retry)']},
   {slug: 'chess', title: 'Chess', icon: '♞', level: 'Medium–Hard', read: 30, pkg: 'chess',
    blurb: 'Each piece moves its own way. A move is legal only if your king is not left in check.',
    patterns: ['Template Method', 'Polymorphism', 'Simple Factory', 'Composition']},
@@ -40,7 +49,6 @@ window.LLD_PROBLEMS = [
 window.LLD_CODE_ONLY = [
   {title: "Doctor's Appointment", level: 'Medium', pkg: 'doctors_appointment'},
   {title: 'Customer Issue Resolution', level: 'Medium', pkg: 'customer_support'},
-  {title: 'Rate Limiter', level: 'Medium', pkg: 'rate_limiter'},
   {title: 'HashMap', level: 'Medium', pkg: 'hashmap'}
 ];
 window.LLD_LEVELS = ['Easy', 'Medium', 'Medium–Hard', 'Hard'];

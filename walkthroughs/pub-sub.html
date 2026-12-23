@@ -1,0 +1,1983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pub-Sub LLD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --bg-soft:#f7f8fa; --bg-card:#ffffff; --text:#1f2328; --muted:#5b6471; --border:#e4e7ec;
+  --accent:#5b5bd6; --accent-soft:#eef0ff; --accent-text:#4343b8;
+  --code-bg:#f6f8fa; --code-text:#24292f;
+  --ok:#1a7f37; --ok-soft:#e8f6ec; --bad:#cf222e; --bad-soft:#fdecee;
+  --warn:#9a6700; --warn-soft:#fff6dd; --info-soft:#eaf3ff; --info:#0b5cad;
+  --tok-kw:#cf222e; --tok-str:#0a3069; --tok-fn:#8250df; --tok-com:#6e7781; --tok-num:#0550ae; --tok-cls:#953800; --tok-ann:#116329;
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115; --bg-soft:#151920; --bg-card:#171b22; --text:#e6e8eb; --muted:#9aa4b2; --border:#2a3039;
+    --accent:#8e8ff7; --accent-soft:#20223f; --accent-text:#b4b5ff;
+    --code-bg:#12161c; --code-text:#d6dbe1;
+    --ok:#4ac26b; --ok-soft:#12261a; --bad:#ff7b72; --bad-soft:#2d1517;
+    --warn:#e3b341; --warn-soft:#2a2210; --info-soft:#0f2136; --info:#79b8ff;
+    --tok-kw:#ff7b72; --tok-str:#a5d6ff; --tok-fn:#d2a8ff; --tok-com:#8b949e; --tok-num:#79c0ff; --tok-cls:#ffa657; --tok-ann:#7ee787;
+    --shadow:0 1px 2px rgba(0,0,0,.4);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115; --bg-soft:#151920; --bg-card:#171b22; --text:#e6e8eb; --muted:#9aa4b2; --border:#2a3039;
+  --accent:#8e8ff7; --accent-soft:#20223f; --accent-text:#b4b5ff;
+  --code-bg:#12161c; --code-text:#d6dbe1;
+  --ok:#4ac26b; --ok-soft:#12261a; --bad:#ff7b72; --bad-soft:#2d1517;
+  --warn:#e3b341; --warn-soft:#2a2210; --info-soft:#0f2136; --info:#79b8ff;
+  --tok-kw:#ff7b72; --tok-str:#a5d6ff; --tok-fn:#d2a8ff; --tok-com:#8b949e; --tok-num:#79c0ff; --tok-cls:#ffa657; --tok-ann:#7ee787;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent-text)}
+code,pre,.mono{font-family:"JetBrains Mono",Consolas,ui-monospace,monospace;font-variant-ligatures:none}
+:not(pre)>code{background:var(--code-bg);border:1px solid var(--border);padding:.08em .38em;border-radius:5px;font-size:.86em}
+
+/* top bar */
+.topbar{position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.topbar .brand{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.topbar .crumb{color:var(--muted);font-size:14px}
+.topbar .sp{flex:1}
+.btn{font:inherit;font-size:13px;font-weight:500;border:1px solid var(--border);background:var(--bg-card);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--accent);color:var(--accent-text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.08);color:#fff}
+.progress{position:fixed;top:56px;left:0;height:2px;background:var(--accent);width:0;z-index:21}
+
+/* layout */
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1440px;margin:0 auto}
+aside.toc{position:sticky;top:56px;height:calc(100vh - 56px);overflow:auto;padding:28px 12px 28px 20px;border-right:1px solid var(--border)}
+.toc h4{margin:0 0 10px 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.toc a{display:block;padding:6px 10px;border-radius:7px;font-size:14px;color:var(--muted);text-decoration:none;line-height:1.35}
+.toc a:hover{color:var(--text);background:var(--bg-soft)}
+.toc a.active{color:var(--accent-text);background:var(--accent-soft);font-weight:600}
+.toc .num{display:inline-block;width:22px;color:inherit;opacity:.7;font-variant-numeric:tabular-nums}
+main{padding:40px 48px 120px;min-width:0}
+main section{margin-bottom:64px}
+.prose{max-width:800px}
+h1{font-size:40px;line-height:1.15;letter-spacing:-.02em;margin:0 0 14px;font-weight:800}
+h2{font-size:28px;letter-spacing:-.01em;margin:0 0 16px;padding-top:8px;font-weight:750;line-height:1.25}
+h3{font-size:20px;margin:32px 0 10px;font-weight:700}
+h4{font-size:16px;margin:22px 0 6px}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 14px;padding-left:22px}
+li{margin:4px 0}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.pill{font-size:12.5px;font-weight:600;border-radius:999px;padding:3px 10px;border:1px solid var(--border);background:var(--bg-soft);color:var(--muted)}
+.pill.easy{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.lead{font-size:18px;color:var(--muted)}
+.secnum{color:var(--accent);margin-right:8px}
+
+/* callouts */
+.callout{border:1px solid var(--border);border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:14px 16px;margin:18px 0}
+.callout.tip{border-left-color:var(--ok);background:var(--ok-soft)}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.callout.info{border-left-color:var(--info);background:var(--info-soft)}
+.callout b.t{display:block;margin-bottom:4px}
+.callout p:last-child,.callout ul:last-child{margin-bottom:0}
+
+/* chat Q&A */
+.chat{display:flex;flex-direction:column;gap:10px;margin:18px 0 22px}
+.msg{display:flex;gap:10px;align-items:flex-start;max-width:760px}
+.msg .av{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff}
+.msg.c .av{background:#5b5bd6}.msg.i .av{background:#e8590c}
+.msg .bub{border:1px solid var(--border);background:var(--bg-card);border-radius:12px;padding:9px 14px;box-shadow:var(--shadow)}
+.msg.i .bub{background:var(--bg-soft)}
+.msg .who{font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:1px}
+
+/* cards & grids */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+.card{border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--bg-card);box-shadow:var(--shadow)}
+.card h4{margin:0 0 6px;display:flex;align-items:center;gap:8px}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.card .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+.tag.used{background:var(--ok-soft);color:var(--ok)}
+.tag.could{background:var(--info-soft);color:var(--info)}
+.tag.avoid{background:var(--bad-soft);color:var(--bad)}
+
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:14px 0 20px}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin:14px 0 20px}
+.tablewrap table{margin:0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--bg-soft);font-size:13px;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+
+/* nouns highlight */
+.noun{background:#fff1a8;color:#3d3200;border-radius:4px;padding:0 3px;font-weight:600}
+:root[data-theme="dark"] .noun{background:#4a3f0c;color:#ffe680}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .noun{background:#4a3f0c;color:#ffe680}}
+
+/* diagram frame */
+.figure{margin:20px 0 28px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--bg-card);box-shadow:var(--shadow)}
+.figure .fhead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg-soft);flex-wrap:wrap}
+.figure .fhead b{font-size:14px}
+.figure .fhead .sp{flex:1}
+.figure .canvas{background:#fbfbfc;overflow:auto}
+.figure .canvas svg{display:block;width:100%;height:auto;min-width:860px;margin:0 auto}
+#flowSvg{max-width:900px}
+.figure:fullscreen{border-radius:0;display:flex;flex-direction:column}
+.figure:fullscreen .canvas{flex:1}
+.figure:fullscreen .canvas svg{height:100%;min-width:0}
+.figure .cap{padding:10px 14px;font-size:13.5px;color:var(--muted);border-top:1px solid var(--border)}
+
+/* code */
+.code{position:relative;margin:14px 0 20px;border:1px solid var(--border);border-radius:12px;background:var(--code-bg);overflow:hidden}
+.code .chead{display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--muted);font-family:"JetBrains Mono",Consolas,monospace}
+.code .copy{font-size:12px;padding:3px 9px}
+pre{font-variant-ligatures:none;margin:0;padding:14px 16px;overflow:auto;font-size:13.3px;line-height:1.6;color:var(--code-text);tab-size:4}
+pre code{background:none;border:0;padding:0;font-size:inherit}
+.token.keyword,.token.boolean{color:var(--tok-kw)}
+.token.string,.token.char{color:var(--tok-str)}
+.token.function{color:var(--tok-fn)}
+.token.comment{color:var(--tok-com);font-style:italic}
+.token.number{color:var(--tok-num)}
+.token.class-name{color:var(--tok-cls)}
+.token.annotation,.token.punctuation.annotation{color:var(--tok-ann)}
+.token.operator{color:inherit}
+.why{font-size:14.5px;color:var(--muted);border-left:3px solid var(--border);padding:2px 0 2px 12px;margin:-6px 0 22px}
+
+/* serpentine mini grid */
+.serp{display:grid;grid-template-columns:repeat(4,44px);gap:4px;margin:10px 0}
+.serp div{height:44px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--bg-soft);border:1px solid var(--border)}
+.serp div.r{background:var(--accent-soft);color:var(--accent-text)}
+.serpwrap{display:flex;gap:28px;align-items:center;flex-wrap:wrap;margin:10px 0 18px}
+
+/* simulator */
+.sim{display:grid;grid-template-columns:minmax(0,520px) minmax(0,1fr);gap:22px;margin:16px 0 22px;align-items:start}
+.board{position:relative;aspect-ratio:1;width:100%;display:grid;grid-template-columns:repeat(10,1fr);border:2px solid var(--border);border-radius:12px;overflow:hidden;user-select:none}
+.board .cell{position:relative;font-size:10px;font-weight:600;color:#56606c;padding:2px 4px;border-right:1px solid rgba(0,0,0,.04);border-bottom:1px solid rgba(0,0,0,.04)}
+.board .cell.a{background:#f4f1ff}.board .cell.b{background:#ffffff}
+.board .cell.last{background:#fff4c2}
+.board .cell.flash{outline:3px solid #f59f00;outline-offset:-3px}
+.board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.token-p{position:absolute;width:5.2%;aspect-ratio:1;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);transform:translate(-50%,-50%);transition:left .45s ease,top .45s ease;z-index:3;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:800}
+.simside{display:flex;flex-direction:column;gap:12px}
+.simctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.die{font-size:44px;line-height:1;width:58px;height:58px;display:grid;place-items:center;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+.die.spin{animation:spin .35s ease}
+@keyframes spin{from{transform:rotate(-180deg) scale(.6)}to{transform:none}}
+.queue{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px}
+.queue .q{padding:3px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:12px}
+.queue .q.front{outline:2px solid var(--text);outline-offset:1px}
+.log{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);font-size:13px}
+.log li{padding:7px 11px;border-bottom:1px solid var(--border);margin:0}
+.log li:first-child{background:var(--bg-card)}
+.log .call{font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:var(--muted);display:block}
+select{font:inherit;font-size:13px;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:var(--text)}
+
+/* exercises */
+details{border:1px solid var(--border);border-radius:10px;margin:10px 0;background:var(--bg-card)}
+details>summary{cursor:pointer;padding:10px 14px;font-weight:600;font-size:14.5px;list-style:none;display:flex;gap:8px;align-items:center}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸";color:var(--accent);transition:transform .15s}
+details[open]>summary::before{transform:rotate(90deg)}
+details>.body{padding:0 14px 12px}
+.ex{border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin:16px 0;background:var(--bg-card);box-shadow:var(--shadow)}
+.ex h4{margin:0 0 6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lvl{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+.lvl.e{background:var(--ok-soft);color:var(--ok)}.lvl.m{background:var(--warn-soft);color:var(--warn)}.lvl.h{background:var(--bad-soft);color:var(--bad)}
+
+/* quiz */
+.quiz{counter-reset:q}
+.qbox{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:12px 0;background:var(--bg-card)}
+.qbox .qq{font-weight:600;margin-bottom:8px}
+.qbox .opts{display:grid;gap:6px}
+.qbox button.opt{font:inherit;font-size:14.5px;text-align:left;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-soft);color:var(--text);cursor:pointer}
+.qbox button.opt:hover:not(:disabled){border-color:var(--accent)}
+.qbox button.opt.right{background:var(--ok-soft);border-color:var(--ok);color:var(--ok);font-weight:600}
+.qbox button.opt.wrong{background:var(--bad-soft);border-color:var(--bad);color:var(--bad)}
+.qbox .exp{display:none;margin-top:8px;font-size:14px;color:var(--muted)}
+.qbox.done .exp{display:block}
+.score{font-weight:700;color:var(--accent-text)}
+
+/* checklist */
+.check{list-style:none;padding:0}
+.check li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px dashed var(--border)}
+.check input{margin-top:6px;accent-color:var(--accent);width:16px;height:16px}
+
+/* cheat sheet */
+.tldr{font-size:18px;line-height:1.6;border-radius:14px;padding:18px 22px;background:var(--accent-soft);border:1px solid var(--border);margin:6px 0 30px}
+.tldr-k{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text);margin-bottom:4px}
+.tl{margin:0 0 10px}
+.tl-step{display:grid;grid-template-columns:40px minmax(0,1fr);gap:16px;position:relative;padding-bottom:26px}
+.tl-step::before{content:"";position:absolute;left:19px;top:42px;bottom:2px;width:2px;background:var(--border)}
+.tl-step:last-child::before{display:none}
+.tl-dot{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#1f2328;border:2px solid}
+.tl-body{min-width:0}
+.tl-body h4{margin:7px 0 8px;font-size:17px}
+.say{margin:0;font-size:15.5px}
+.bucket{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;font-size:15px}
+.bucket .bk{font-weight:700;color:var(--accent-text)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:14px;font-weight:600;padding:4px 12px;border-radius:999px;background:var(--bg-soft);border:1px solid var(--border)}
+.chip.hl{background:var(--accent-soft);color:var(--accent-text)}
+pre.tree{font-variant-ligatures:none;margin:0;padding:14px 16px;border-radius:12px;background:var(--code-bg);border:1px solid var(--border);font-size:13.5px;line-height:1.6;overflow:auto}
+.tree .tc{color:var(--tok-com)}
+#revSvg{min-width:0 !important}
+table.traps td:first-child{font-weight:600;width:45%}
+.term{display:block;font-size:12.5px;color:var(--muted)}
+.warm{list-style:none;counter-reset:w;padding:0;margin:8px 0 0}
+.warm li{counter-increment:w;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px;margin:0 0 8px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card)}
+.warm li::before{content:counter(w);width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--accent-soft);color:var(--accent-text)}
+.warm li a{font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+td b{white-space:nowrap}
+.pat{display:grid;gap:8px;margin:10px 0 20px;font-size:15px}
+.pat .tag{display:inline-block;width:64px;text-align:center;margin-right:10px;font-size:11px;font-weight:700;padding:2px 0;border-radius:999px;text-transform:uppercase}
+.fc-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fc{font:inherit;text-align:left;cursor:pointer;min-height:112px;padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-card);color:var(--text);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;transition:border-color .15s}
+.fc:hover{border-color:var(--accent)}
+.fc .q{font-weight:600;font-size:15px}
+.fc .q::after{content:"tap to reveal";display:block;margin-top:6px;font-weight:500;font-size:12px;color:var(--muted)}
+.fc .a{display:none;font-size:14.5px;color:var(--text);border-top:1px dashed var(--border);padding-top:8px}
+.fc.open{border-color:var(--ok);background:var(--ok-soft)}
+.fc.open .q::after{display:none}
+.fc.open .a{display:block}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--border);padding-top:16px;margin-top:40px}
+
+/* code explorer */
+.ide{--i-bg:#1e1f22;--i-side:#191a1d;--i-bd:#2e3036;--i-tx:#d5d8dd;--i-mu:#868a91;--i-hl:#2b2d33;
+  display:grid;grid-template-columns:240px minmax(0,1fr);border:1px solid var(--i-bd);border-radius:14px;overflow:hidden;background:var(--i-bg);color:var(--i-tx);margin:18px 0 24px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.ide:fullscreen{border-radius:0;height:100vh}
+.ide-side{background:var(--i-side);border-right:1px solid var(--i-bd);padding:14px 10px;min-width:0}
+.ide-lang{border:1px solid var(--i-bd);border-radius:9px;padding:8px 12px;font-weight:700;font-size:14px;margin-bottom:14px}
+.ide-files{font-weight:700;font-size:14px;padding:4px 6px 10px;border-bottom:1px solid var(--i-bd);margin-bottom:8px}
+.ide-cnt{font-size:11px;background:var(--i-hl);border-radius:999px;padding:1px 8px;margin-left:4px;color:var(--i-mu)}
+.ide-tree{font-size:13.5px}
+.ide-row{display:flex;align-items:center;gap:6px;width:100%;font:inherit;font-size:13.5px;color:var(--i-tx);background:none;border:0;border-radius:7px;padding:5px 8px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ide-row:hover{background:var(--i-hl)}
+.ide-row.on{background:#1f3a2c;color:#5fd38d}
+.ide-row .car{display:inline-block;width:10px;color:var(--i-mu);transition:transform .15s}
+.ide-row.open .car{transform:rotate(90deg)}
+.ide-row .mb{margin-left:auto;font-size:10px;font-weight:800;color:#5fd38d;background:#1f3a2c;border:1px solid #2f5a42;border-radius:5px;padding:0 5px}
+.ide-kids{padding-left:14px}
+.ide-kids[hidden]{display:none}
+.ide-main{display:flex;flex-direction:column;min-width:0}
+.ide-head{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--i-bd)}
+.ide-head b{font-size:15px}
+.ide-fico{color:#5fd38d;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-weight:700}
+.ide-badge{font-size:10px;font-weight:800;color:#5fd38d;background:#1f3a2c;border:1px solid #2f5a42;border-radius:5px;padding:1px 6px}
+.ide-head .sp,.ide-foot .sp{flex:1}
+.ide-ib{background:none;border:1px solid transparent;color:var(--i-mu);font-size:16px;width:32px;height:30px;border-radius:7px;cursor:pointer}
+.ide-ib:hover{border-color:var(--i-bd);color:var(--i-tx)}
+.ide-tabs{display:flex;overflow-x:auto;background:var(--i-side);border-bottom:1px solid var(--i-bd);min-height:36px}
+.ide-tab{display:flex;align-items:center;gap:8px;font:inherit;font-size:13px;color:var(--i-mu);background:none;border:0;border-right:1px solid var(--i-bd);padding:8px 12px;cursor:pointer;white-space:nowrap}
+.ide-tab.on{color:var(--i-tx);background:var(--i-bg);box-shadow:inset 0 2px 0 #5fd38d}
+.ide-tab .x{opacity:.5;font-size:12px}.ide-tab .x:hover{opacity:1}
+.ide-code{display:flex;overflow:auto;height:480px;font-family:"JetBrains Mono",Consolas,monospace;font-size:13.5px;line-height:1.65;font-variant-ligatures:none}
+.ide:fullscreen .ide-code{height:auto;flex:1}
+.ide-gutter{position:sticky;left:0;flex:none;text-align:right;padding:12px 14px 12px 12px;color:#5c6068;background:var(--i-bg);border-right:1px solid var(--i-bd);user-select:none;white-space:pre}
+.ide-code pre{margin:0;padding:12px 18px;overflow:visible;color:var(--i-tx);font-size:inherit;line-height:inherit;flex:1}
+.ide .token.keyword,.ide .token.boolean{color:#cf8e6d}
+.ide .token.string{color:#6aab73}
+.ide .token.function{color:#56a8f5}
+.ide .token.comment{color:#7a7e85}
+.ide .token.number{color:#2aacb8}
+.ide .token.class-name{color:#d5d8dd}
+.ide .token.annotation,.ide .token.punctuation.annotation{color:#b3ae60}
+.ide .token.punctuation,.ide .token.operator{color:#bcbec4}
+.ide-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--i-bd)}
+.ide-otab{font:inherit;font-size:13px;background:none;border:0;color:var(--i-mu);cursor:pointer;padding:4px 8px;border-radius:6px}
+.ide-otab.on{color:var(--i-tx);background:var(--i-hl)}
+.ide-run{font:inherit;font-size:14px;font-weight:700;background:#22a85a;color:#fff;border:0;border-radius:9px;padding:8px 18px;cursor:pointer}
+.ide-run:hover{background:#27bd66}
+.ide-out{border-top:1px solid var(--i-bd);background:#141517}
+.ide-out[hidden]{display:none}
+.ide-outnote{font-size:12px;color:var(--i-mu);padding:8px 14px;border-bottom:1px solid var(--i-bd)}
+.ide-outnote code{background:var(--i-hl);border-color:var(--i-bd);color:var(--i-tx)}
+.ide-out pre{margin:0;max-height:360px;overflow:auto;padding:12px 16px;font-size:12.5px;line-height:1.5;color:#c9ccd1;white-space:pre}
+@media (max-width:760px){
+  .ide{grid-template-columns:1fr}
+  .ide-side{border-right:0;border-bottom:1px solid var(--i-bd)}
+  .ide-tree{max-height:200px;overflow:auto}
+  .ide-code{height:380px}
+}
+.pill.med{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+/* pub-sub simulator */
+.plog{display:flex;flex-wrap:wrap;gap:6px;padding:12px;max-height:210px;overflow:auto;border-bottom:1px solid var(--border)}
+.pcell{width:58px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft);text-align:center;font-size:12.5px;padding:5px 2px 4px}
+.pcell b{display:block;font-family:"JetBrains Mono",Consolas,monospace;font-weight:700}
+.pcell i{display:block;font-style:normal;font-size:11px;color:var(--muted);min-height:16px}
+.pcell span{display:flex;gap:3px;justify-content:center;min-height:10px}
+.pcell em{width:9px;height:9px;border-radius:50%}
+.pcell.end{border-style:dashed;background:none}.pcell.end b{color:var(--muted);font-weight:500}
+.pcell.bad{border-color:var(--bad)}.pcell.bad b{color:var(--bad)}
+.slot.psub{grid-template-columns:14px minmax(0,1fr) auto}
+.psub .dot{width:12px;height:12px;border-radius:50%}
+.psub .bar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--border);overflow:hidden}
+.psub .bar i{display:block;height:100%}
+.psub .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.psub .acts .btn{font-size:12px;padding:3px 9px}
+#psEvents{max-height:400px}
+#psEvents .call{overflow-wrap:anywhere}
+/* cache simulator */
+.csim{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:22px;margin:16px 0 22px;align-items:start}
+.fs-left{border:1px solid var(--border);border-radius:12px;background:var(--bg-card);overflow:hidden}
+.fs-head{font-size:13px;font-weight:700;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--bg-soft);display:flex;justify-content:space-between;gap:8px}
+.fs-head span{font-family:"JetBrains Mono",Consolas,monospace;font-weight:500;color:var(--accent-text)}
+.cend{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:8px 12px 0}
+.cslots{display:flex;flex-direction:column;gap:8px;padding:8px 12px}
+.slot{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);transition:background .3s}
+.slot .k{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font-weight:800;background:var(--accent-soft);color:var(--accent-text);font-family:"JetBrains Mono",Consolas,monospace}
+.slot .v{font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot .m{font-size:12px;color:var(--muted);text-align:right}
+.slot.victim{border-color:var(--bad);box-shadow:inset 3px 0 0 var(--bad)}
+.slot.dead .v{text-decoration:line-through;opacity:.6}
+.slot.flash{background:var(--ok-soft)}
+.slot.empty{display:block;text-align:center;border-style:dashed;background:none;color:var(--muted);font-size:13px;padding:15px 10px}
+.cstats{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);padding:9px 12px;border-top:1px solid var(--border);margin-top:4px}
+.cstats b{color:var(--text)}
+.simctl label{font-size:13px;font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.fs-cmd{display:flex;gap:8px;align-items:center}
+.fs-prompt{font-family:"JetBrains Mono",Consolas,monospace;font-weight:700;color:var(--accent)}
+.fs-cmd input{flex:1;min-width:0;font:inherit;font-family:"JetBrains Mono",Consolas,monospace;font-variant-ligatures:none;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:var(--text)}
+.fs-ex{display:flex;flex-wrap:wrap;gap:6px}
+.fs-ex .btn{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;padding:4px 9px}
+.log .fs-c{font-family:"JetBrains Mono",Consolas,monospace;font-weight:700;font-size:12.5px;display:block}
+.log .fs-o{margin:3px 0 2px;padding:0;background:none;border:0;font-size:12.5px;white-space:pre-wrap;font-variant-ligatures:none;color:var(--text)}
+#cLog{max-height:340px}
+#cLog .call{overflow-wrap:anywhere}
+.mobile-toc{display:none}
+@media (max-width:1000px){
+  .layout{grid-template-columns:1fr}
+  aside.toc{display:none}
+  main{padding:24px 16px 80px}
+  .mobile-toc{display:block;margin-bottom:20px}
+  .sim,.csim{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  h1{font-size:30px} h2{font-size:23px}
+  .grid2,.grid3,.fc-grid,.bucket{grid-template-columns:1fr}
+  .warm li{grid-template-columns:34px minmax(0,1fr)}
+  .warm li a{grid-column:2}
+  .topbar .crumb{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a class="brand" href="../index.html">📬 LLD Walkthroughs</a>
+  <div class="crumb">/ <a href="../index.html?level=medium-hard">Medium–Hard</a> / Pub-Sub (Message Queue)</div>
+  <div class="sp"></div>
+  <button class="btn" id="themeBtn" type="button" aria-label="Toggle theme">◐ Theme</button>
+</div>
+<div class="progress" id="progress"></div>
+
+<div class="layout">
+<aside class="toc" id="toc">
+  <h4>On this page</h4>
+  <a href="#overview"><span class="num">0</span>The problem &amp; flow</a>
+  <a href="#warmup"><span class="num">▶</span>Try it first</a>
+  <a href="#requirements"><span class="num">1</span>Requirement gathering</a>
+  <a href="#entities"><span class="num">2</span>Core entities + breakdown</a>
+  <a href="#classes"><span class="num">3</span>Class diagram</a>
+  <a href="#flow"><span class="num">4</span>Publish and consume flow</a>
+  <a href="#code"><span class="num">5</span>Working code</a>
+  <a href="#try"><span class="num">6</span>Run and Test</a>
+  <a href="#patterns"><span class="num">7</span>Design patterns</a>
+  <a href="#similar"><span class="num">8</span>Similar problems</a>
+  <a href="#recap"><span class="num">9</span>Revision cheat sheet</a>
+</aside>
+
+<main>
+<details class="mobile-toc"><summary>Contents</summary><div class="body" id="mtoc"></div></details>
+
+<!-- ============ 0. OVERVIEW ============ -->
+<section id="overview">
+<div class="prose">
+  <h1>Design Pub-Sub (Message Queue)</h1>
+  <div class="meta">
+    <span class="pill med">Medium–Hard</span>
+    <span class="pill">Java</span>
+    <span class="pill">Concurrency</span>
+    <span class="pill">~30 min read</span>
+    <span class="pill">Code: <code>org.nailyourinterview.lld.pub_sub</code></span>
+  </div>
+  <p class="lead">Build an in-memory pub-sub system, like a small Kafka. Publishers send messages to a topic. Every subscriber of that topic gets every message, in order, at its own speed. A subscriber can go back and read old messages again.</p>
+  <p>The question tests three decisions. <b>Where do messages live?</b> In an append-only log per topic. A subscriber is only a <b>cursor</b> (an offset) on that log, so replay is “move the cursor”. <b>How does a worker wait?</b> It sleeps on a <b>Condition</b> and the publisher wakes it. No busy loop. <b>What do you lock?</b> The log and the cursors — and <i>never</i> the subscriber's own code, or one slow subscriber stops everyone.</p>
+  <p>Every LLD answer follows the same 5 steps. Requirement gathering splits into 3 buckets: <b>extensibility</b>, <b>dynamic input</b> and <b>high traffic</b>. Click a step to jump to it.</p>
+</div>
+<div class="figure" id="figSteps">
+  <div class="fhead"><b>LLD interview flow — applied to Pub-Sub</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figSteps">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="stepsSvg" data-name="lld-interview-flow.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="stepsSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-label="LLD interview flow"></svg></div>
+</div>
+</section>
+
+<!-- ============ WARM-UP ============ -->
+<section id="warmup">
+<div class="prose">
+  <h2><span class="secnum">▶</span>Try it first</h2>
+  <p>Before you read the solution, spend 10–15 minutes on your own. Use paper. A wrong first attempt is fine — it makes the answer stick when you read it.</p>
+  <h3>Step 0 · Run a topic</h3>
+  <p>This panel is a JavaScript model of the Java code. Each cell is one message in the log. A dot under a cell is the cursor of one subscriber. Do these four things:</p>
+  <ol>
+    <li>Click <b>Publish 5</b>. Watch <b>email</b> finish while <b>billing</b> is still slow.</li>
+    <li>Click <b>Reset to 0</b> on billing while it works. Its old commit is refused, and it starts again from 0.</li>
+    <li>Click <b>Publish poison</b>. It fails 3 times, goes to the dead letters, and the next message still arrives.</li>
+    <li>Tick <b>Bug: hold the lock during onMessage</b>, click <b>Publish 5</b>, then <b>Publish 1</b> at once. Why does email wait now? Why does even the publisher wait?</li>
+  </ol>
+</div>
+
+<div class="csim">
+  <div class="fs-left">
+    <div class="fs-head">Topic “orders” <span id="psInfo"></span></div>
+    <div class="plog" id="psLogCells"></div>
+    <div class="cslots" id="psSubs"></div>
+    <div class="cstats" id="psStats"></div>
+  </div>
+  <div class="simside">
+    <div class="fs-ex">
+      <button class="btn primary" type="button" id="psPub">Publish 1</button>
+      <button class="btn" type="button" id="psPub5">Publish 5</button>
+      <button class="btn" type="button" id="psPoison">Publish poison</button>
+      <button class="btn" type="button" id="psReset">Start over</button>
+    </div>
+    <div class="simctl"><label><input type="checkbox" id="psBug"> Bug: hold the lock during onMessage</label></div>
+    <ul class="log" id="psEvents"></ul>
+  </div>
+</div>
+
+<div class="prose">
+  <h3>Now design it yourself</h3>
+  <ol class="warm">
+    <li><span><b>Questions.</b> Write 5 questions you would ask the interviewer.</span><a href="#requirements">compare → 1.1</a></li>
+    <li><span><b>Entities.</b> List the classes. Which class holds the offset: the subscriber, the topic, or a third class?</span><a href="#entities">compare → 2</a></li>
+    <li><span><b>Wait and wake.</b> Write <code>poll()</code> and <code>append()</code> with a lock and a condition. Why <code>while</code> and not <code>if</code>? Why <code>signalAll</code> and not <code>signal</code>?</span><a href="#code">compare → 5.3</a></li>
+    <li><span><b>Race.</b> A subscriber is in the middle of message 0. An admin resets it to 0. Then it commits. What is the next message? What should it be?</span><a href="#races">compare → 4.2</a></li>
+    <li><span><b>Failure.</b> <code>onMessage</code> throws. List three bad results if you do not catch it.</span><a href="#code">compare → 5.6</a></li>
+  </ol>
+</div>
+</section>
+
+<!-- ============ 1. REQUIREMENTS ============ -->
+<section id="requirements">
+<div class="prose">
+  <h2><span class="secnum">1</span>Requirement gathering</h2>
+  <p>Do not start with code. Ask questions first. Each answer removes a guess. Then sort the answers into 4 buckets: <b>core</b>, <b>extensibility</b>, <b>dynamic input</b> and <b>high traffic</b>.</p>
+
+  <h3>1.1 Ask questions</h3>
+  <div class="chat">
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Is this a queue (one consumer gets each message) or pub-sub (every subscriber gets every message)?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Pub-sub. Every subscriber of a topic gets every message of that topic.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Is order important?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Yes, inside one topic. No order across topics.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Push or pull?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>The subscriber gives a callback. The system calls it.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>What if one subscriber is slow?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>It must not delay the publisher or the other subscribers.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Do we keep a message after everyone has read it? Can a subscriber read it again?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Keep it. An admin can reset the offset of one subscriber to replay messages. This can happen while the subscriber works.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Where does a new subscriber start?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>It chooses: from the first message, or only new ones.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>What if the callback throws?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>Retry a few times. Then put the message aside and go on.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Delivery guarantee: at most once, at least once, exactly once?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>At least once. A subscriber may see a message twice.</div></div>
+    <div class="msg c"><div class="av">C</div><div class="bub"><span class="who">Candidate</span>Persistence? Many machines?</div></div>
+    <div class="msg i"><div class="av">I</div><div class="bub"><span class="who">Interviewer</span>In memory, one process. Many publisher threads.</div></div>
+  </div>
+
+  <h3>1.2 Core functional requirements</h3>
+  <ul>
+    <li>Create a topic. Publish a message to a topic. The publisher gets the offset back.</li>
+    <li>Subscribe to many topics; a topic has many subscribers. Unsubscribe.</li>
+    <li>Each subscriber gets every message of the topic, in log order, one at a time.</li>
+    <li>Each subscriber moves at its own speed. Publish never waits for a subscriber.</li>
+    <li>Start from <code>EARLIEST</code> or <code>LATEST</code>.</li>
+    <li>Reset the offset of one subscriber at any time, also while it processes a message.</li>
+    <li>At-least-once: commit the offset <i>after</i> the callback returns.</li>
+    <li>Retry a failed message by a policy. Then move it to the dead letters.</li>
+    <li>Show the lag: messages a subscriber has not finished.</li>
+    <li>Graceful shutdown: refuse new messages, drain the backlog, stop the threads.</li>
+    <li>Reject bad input: unknown or duplicate topic, null payload, duplicate subscriber, offset out of range.</li>
+  </ul>
+
+  <h3 id="extensibility">1.3 Extensibility (new features)</h3>
+  <p>Ask: <i>“Which features may come next?”</i> You do not build them now. You make sure each one is an <b>addition</b>, not a rewrite.</p>
+  <div class="tablewrap"><table><thead><tr><th>Follow-up question</th><th>What changes</th><th>Pattern / idea</th></tr></thead><tbody>
+      <tr><td>Partitions: more throughput for one topic</td><td>A <code>PartitionedTopic</code> holds N <code>Topic</code> objects and picks one by <code>hash(key)</code>. Order holds per key. See §7.</td><td>Composite-like wrapper</td></tr>
+      <tr><td>Consumer group: 3 instances share the work</td><td>Give each partition to one member of the group. One cursor per (group, partition).</td><td>Assignment Strategy</td></tr>
+      <tr><td>Retention: drop old messages</td><td>The log keeps a <code>baseOffset</code>. Index = offset − baseOffset. A cursor below the base moves up to the base.</td><td>RetentionPolicy Strategy</td></tr>
+      <tr><td>Bounded topic, backpressure</td><td>A second condition <code>notFull</code>. <code>append</code> waits, rejects or drops the oldest.</td><td>Strategy on overflow</td></tr>
+      <tr><td>Filter: only some messages</td><td>A <code>Predicate&lt;Message&gt;</code> per subscription, checked in the worker. A skipped message still commits.</td><td>Strategy / Decorator</td></tr>
+      <tr><td>Persist to disk</td><td>Extract a <code>MessageLog</code> interface from the list: memory, file, database. Store committed offsets too.</td><td>Repository</td></tr>
+      <tr><td>Other retry rules</td><td>A new <code>RetryPolicy</code> class. The worker does not change.</td><td>Strategy (done)</td></tr>
+      <tr><td>Metrics, tracing</td><td>Wrap any <code>Subscriber</code> in a <code>TimedSubscriber</code>.</td><td>Decorator</td></tr>
+      <tr><td>Push over HTTP, e-mail, socket</td><td>A new <code>Subscriber</code> class.</td><td>Observer (done)</td></tr>
+</tbody></table></div>
+
+  <h3>1.4 Dynamic (user input)</h3>
+  <p>Everything comes in at runtime, while other threads work:</p>
+  <ul>
+    <li>Topics: <code>broker.createTopic("orders")</code>. Two threads may create the same name; <code>putIfAbsent</code> lets one win.</li>
+    <li>Subscriptions: <code>broker.subscribe("orders", email, StartFrom.EARLIEST)</code> on a live topic.</li>
+    <li>Cursor: <code>broker.resetOffset("orders", "email", 0)</code>.</li>
+    <li>Retry: <code>new Broker(new FixedDelayRetry(3, 10))</code> or <code>new ExponentialBackoffRetry(5, 100, 5000)</code>.</li>
+  </ul>
+  <div class="callout warn"><b class="t">Validate the input — inside the lock</b><code>seek</code> checks <code>0 ≤ offset ≤ log.size()</code> <i>while it holds the lock</i>. The same is true for “is already subscribed” and “is closed”. A check before the lock can be out of date when you act on it. That bug has a name: <b>check-then-act</b>.</div>
+
+  <h3 id="hightraffic">1.5 High traffic (concurrency)</h3>
+  <p><b>This is the whole question.</b> Say these points in order:</p>
+  <ul>
+    <li><b>Name the threads.</b> Many publisher threads, one worker thread per subscription, and admin threads (subscribe, reset, shutdown).</li>
+    <li><b>Name the shared state.</b> Per topic: the log, the cursors, the closed flag. Nothing else is shared and mutable. <code>Message</code> is immutable.</li>
+    <li><b>One lock per topic guards all of it.</b> Two topics never wait for each other. The lock is held for a few list and field operations only.</li>
+    <li><b>Wait on a Condition.</b> <code>await()</code> releases the lock and sleeps. No polling loop, no CPU burn.</li>
+    <li><b>Run user code without a lock.</b> <code>onMessage</code> can take minutes. It must not block <code>append</code>.</li>
+    <li><b>One thread per subscription</b> keeps the order for free. Two threads on one cursor would need extra work to keep it.</li>
+    <li><b>Pool choice.</b> A worker never gives its thread back. A fixed pool of 10 starves subscription number 11 — it never runs. Use a cached pool, or virtual threads on Java 21+.</li>
+    <li><b>Too many subscriptions for threads?</b> Make the worker a short task: “drain up to N messages, then leave”. Submit it only when there is work. A <code>scheduled</code> flag per subscription stops two tasks at once (the actor model).</li>
+    <li><b>Hot topic?</b> Partition it. Each partition has its own lock.</li>
+    <li><b>Beyond one machine</b> (Kafka): replicated partitions, leaders, rebalancing. That is HLD territory.</li>
+  </ul>
+
+  <h3>1.6 Non-functional requirements</h3>
+  <ul>
+    <li><b>Thread-safe</b> — no lost message, no lost wake-up, no lost reset.</li>
+    <li><b>Isolated</b> — a slow or broken subscriber hurts only itself.</li>
+    <li><b>Ordered</b> — all subscribers see the same order; each publisher's own order is kept.</li>
+    <li><b>Fast publish</b> — O(1) amortized append plus one signal. No loop over subscribers in our code.</li>
+    <li><b>Clean stop</b> — the JVM can exit; no thread leaks.</li>
+    <li><b>Known limit</b> — the log grows forever and lives in memory. Say it before the interviewer does.</li>
+  </ul>
+  <div class="callout tip"><b class="t">Interview tip</b>Say early: “A topic is an append-only list. A subscription is an integer that points into it. One lock guards both, and the callback runs outside it.” Then draw the log with two cursors. The rest follows from that picture.</div>
+</div>
+</section>
+
+<!-- ============ 2. ENTITIES ============ -->
+<section id="entities">
+<div class="prose">
+  <h2><span class="secnum">2</span>Core entities + breakdown</h2>
+  <p>Read the requirements again. Underline the nouns. Most nouns become classes. Verbs become methods.</p>
+  <div class="callout">
+    A <span class="noun">publisher</span> <i>publishes</i> a <span class="noun">message</span> to a <span class="noun">topic</span> through the <span class="noun">broker</span>. The topic <i>appends</i> it to its <span class="noun">log</span>. A <span class="noun">subscriber</span> has a <span class="noun">subscription</span> on the topic, with its own <span class="noun">offset</span>. A <span class="noun">worker</span> <i>polls</i> the next <span class="noun">delivery</span>, gives it to the subscriber and <i>commits</i> the offset. If the subscriber fails, a <span class="noun">retry policy</span> decides. At the end the message goes to the <span class="noun">dead letter queue</span>.
+  </div>
+  <p>“Log” is a field, not a class yet (extract it when you add disk storage). “Offset” is an <code>int</code>. The key step is <b>Subscription</b>: the offset belongs to the pair (subscriber, topic). Put it in <code>Subscriber</code> and one subscriber cannot read two topics.</p>
+  <div class="tablewrap"><table><thead><tr><th>Entity</th><th>Type</th><th>Responsibility</th></tr></thead><tbody>
+      <tr><td><b>Broker</b></td><td>Service / Facade</td><td>The one entry point. Finds the topic, starts workers, shuts down.</td></tr>
+      <tr><td><b>Topic</b></td><td>Monitor</td><td>The log, the cursors, one lock, one condition. <code>append</code>, <code>poll</code>, <code>commit</code>, <code>seek</code>.</td></tr>
+      <tr><td><b>Subscription</b></td><td>Model (cursor)</td><td>Subscriber + <code>nextOffset</code> + <code>epoch</code> + <code>closed</code>. Guarded by the topic lock.</td></tr>
+      <tr><td><b>SubscriptionWorker</b></td><td>Runnable</td><td>The loop: poll → deliver (with retry) → commit.</td></tr>
+      <tr><td><b>Message</b></td><td>Immutable value</td><td><code>id</code>, <code>publisherId</code>, <code>payload</code>.</td></tr>
+      <tr><td><b>Delivery</b></td><td>Immutable value</td><td>A message + topic name + offset + the epoch at poll time.</td></tr>
+      <tr><td><b>Subscriber</b> / <b>PrintSubscriber</b></td><td>Interface (Observer) + class</td><td><code>onMessage(delivery)</code>. The user's code.</td></tr>
+      <tr><td><b>Publisher</b></td><td>Client class</td><td>Sends payloads under its own id. Does not know the subscribers.</td></tr>
+      <tr><td><b>RetryPolicy</b> / <b>FixedDelayRetry</b> / <b>ExponentialBackoffRetry</b></td><td>Interface (Strategy) + classes</td><td>Try again? After how long?</td></tr>
+      <tr><td><b>DeadLetterQueue</b> / <b>DeadLetter</b></td><td>Store + value</td><td>Messages that a subscriber could not process, with the error.</td></tr>
+      <tr><td><b>StartFrom</b></td><td>Enum</td><td>EARLIEST · LATEST.</td></tr>
+</tbody></table></div>
+  <div class="callout warn"><b class="t">Common mistake</b>One <code>BlockingQueue</code> per topic with many consumers. <code>take()</code> removes the message, so only <i>one</i> subscriber gets it. That is a work queue, not pub-sub. A <code>BlockingQueue</code> per <i>subscriber</i> does fan out, and it is a fair first answer — but there is no history, so no replay and no EARLIEST.</div>
+</div>
+</section>
+
+<!-- ============ 3. CLASSES ============ -->
+<section id="classes">
+<div class="prose">
+  <h2><span class="secnum">3</span>Class diagram</h2>
+  <p>Read it from the top left: a <b>Publisher</b> uses the <b>Broker</b>. The Broker has many <b>Topics</b> and creates one <b>SubscriptionWorker</b> per subscription. A Topic has many <b>Messages</b> and many <b>Subscriptions</b>. A Subscription has a <b>Subscriber</b>.</p>
+</div>
+<div class="figure" id="figClass">
+  <div class="fhead"><b>Class diagram</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figClass">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="classSvg" data-name="pub-sub-class-diagram.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="classSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1090" role="img" aria-label="Class diagram of pub-sub"></svg></div>
+  <div class="cap">Read each line as a sentence: “Broker <b>has many</b> Topics”, “Topic <b>has many</b> Subscriptions”, “Subscription <b>has a</b> Subscriber”, “Broker <b>creates</b> SubscriptionWorker”, “PrintSubscriber <b>is a</b> Subscriber”.</div>
+</div>
+<div class="prose">
+  <h3>Relationships, one by one</h3>
+  <div class="tablewrap"><table><thead><tr><th>From → To</th><th>Relationship</th><th>Why</th></tr></thead><tbody>
+      <tr><td>Broker → Topic</td><td><b>has many</b> <span class="term">composition</span></td><td>The broker creates topics and closes them.</td></tr>
+      <tr><td>Topic → Message</td><td><b>has many</b> <span class="term">composition</span></td><td>The log owns the messages. Append-only.</td></tr>
+      <tr><td>Topic → Subscription</td><td><b>has many</b> <span class="term">composition</span></td><td>The topic creates the cursor and guards it with its lock.</td></tr>
+      <tr><td>Subscription → Subscriber</td><td><b>has a</b> <span class="term">aggregation</span></td><td>The subscriber comes from outside and can be on many topics.</td></tr>
+      <tr><td>Broker → SubscriptionWorker</td><td><b>creates</b> <span class="term">dependency</span></td><td>One per <code>subscribe</code>. The executor runs it.</td></tr>
+      <tr><td>SubscriptionWorker → Topic, Subscription</td><td><b>has a</b> <span class="term">aggregation</span></td><td>It polls and commits. It does not own them.</td></tr>
+      <tr><td>Broker, SubscriptionWorker → RetryPolicy</td><td><b>has a</b> <span class="term">aggregation</span></td><td>Passed in. Stateless, so all workers share one.</td></tr>
+      <tr><td>Broker → DeadLetterQueue</td><td><b>has a</b> <span class="term">composition</span></td><td>One per broker. The workers share it.</td></tr>
+      <tr><td>Topic → Delivery</td><td><b>creates</b> <span class="term">dependency</span></td><td><code>poll</code> returns a new one.</td></tr>
+      <tr><td>Publisher → Broker</td><td><b>uses</b> <span class="term">association</span></td><td>It never sees a topic object or a subscriber.</td></tr>
+      <tr><td>PrintSubscriber → Subscriber</td><td><b>is a</b> <span class="term">realization</span></td><td>User code implements one interface.</td></tr>
+</tbody></table></div>
+  <div class="callout info"><b class="t">Publisher and Subscriber never meet</b>There is no line between them. That is the point of pub-sub: the topic stands between. You can add a subscriber and no publisher changes.</div>
+</div>
+</section>
+
+<!-- ============ 4. FLOW ============ -->
+<section id="flow">
+<div class="prose">
+  <h2><span class="secnum">4</span>Publish and consume flow</h2>
+  <p>Two flows share one lock. <code>publish</code> takes it once, for a moment. A worker takes it twice per message: once to poll, once to commit. Between the two it runs the subscriber with <b>no lock</b>.</p>
+</div>
+<div class="figure" id="figFlow">
+  <div class="fhead"><b>Publish, and the worker loop</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figFlow">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="flowSvg" data-name="pub-sub-flow.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1030" role="img" aria-label="Flowchart of publish and the worker loop"></svg></div>
+  <div class="cap">Yellow = decision. Orange = user code, no lock held. Both loops matter: <code>await()</code> goes back to the check (a wake-up is only a hint), and commit goes back to <code>poll</code>.</div>
+</div>
+<div class="prose">
+  <h3>4.1 The same thing, thread by thread</h3>
+  <p>Time goes down. A bar is work. Watch two things: the publisher returns at once while <b>billing</b> is busy, and the reset wins over the late commit.</p>
+</div>
+<div class="figure" id="figSeq">
+  <div class="fhead"><b>Thread timeline: wake-up, slow subscriber, reset in flight</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figSeq">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="seqSvg" data-name="pub-sub-threads.png">⬇ Download PNG</button>
+  </div>
+  <div class="canvas"><svg id="seqSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 900" role="img" aria-label="Sequence diagram of threads"></svg></div>
+  <div class="cap">The blue block on the Topic line is “lock held”. It is always short. The long bars on the worker lines hold no lock.</div>
+</div>
+<div class="prose">
+  <h3 id="races">4.2 The races, and the line that stops each one</h3>
+  <div class="tablewrap"><table><thead><tr><th>Race</th><th>What goes wrong</th><th>What stops it here</th></tr></thead><tbody>
+      <tr><td><b>Lost wake-up</b></td><td>The worker sees “no message”. Before it sleeps, the publisher appends and signals. Nobody hears it. The worker sleeps with a message in the log.</td><td>The check and <code>await()</code> are under the same lock as <code>log.add</code> + <code>signalAll</code>. <code>await()</code> releases the lock and sleeps as one step.</td></tr>
+      <tr><td><b>Spurious wake-up</b></td><td>The thread wakes with no signal, or for a change it does not need. It reads past the end.</td><td><code>while (…) changed.await();</code> — check again after each wake-up.</td></tr>
+      <tr><td><b>Wrong thread wakes</b></td><td><code>signal()</code> wakes one waiter. The other subscribers sleep on.</td><td><code>signalAll()</code>. In pub-sub every waiter wants the message. (In a work queue <code>signal()</code> is enough.)</td></tr>
+      <tr><td><b>Lost reset</b></td><td>In flight: message 0. Reset to 0. Then the worker commits 1. The reset is gone. <code>compareAndSet(0, 1)</code> does not help: the value <i>is</i> still 0 (the ABA problem).</td><td><code>epoch</code>. A seek adds 1. A commit with an old epoch is refused.</td></tr>
+      <tr><td><b>Data race on the log</b></td><td><code>ArrayList.get</code> while another thread runs <code>add</code> and grows the array: stale size, null, or an exception.</td><td>Every read and write of <code>log</code> holds the lock. The lock also gives visibility (happens-before).</td></tr>
+      <tr><td><b>Slow subscriber holds the lock</b></td><td>The publisher, and other subscribers, wait for it.</td><td><code>deliver()</code> runs outside the lock.</td></tr>
+      <tr><td><b>Subscribe while publishing</b></td><td>LATEST reads <code>size()</code>, a message lands, the cursor is set: one message too old or lost.</td><td><code>Topic.subscribe</code> reads the size and registers the cursor in one locked step.</td></tr>
+      <tr><td><b>Publish while closing</b></td><td>A message is accepted after the workers left.</td><td><code>closed</code> is checked and set under the lock. A message is in the backlog, or it is refused. Never between.</td></tr>
+</tbody></table></div>
+  <div class="callout tip"><b class="t">Why not ReadWriteLock, synchronized or AtomicInteger?</b>A <b>read lock</b> cannot have a <code>Condition</code>, and <code>poll</code> must wait on one. <b><code>synchronized</code> + <code>wait/notifyAll</code></b> works the same here; use it if you type it faster. An <b><code>AtomicInteger</code></b> offset is safe alone, but the rule spans two variables (“offset &lt; log size”, “offset and epoch”). Two atomics are not one atomic step.</div>
+</div>
+</section>
+
+<!-- ============ 5. CODE ============ -->
+<section id="code">
+<div class="prose">
+  <h2><span class="secnum">5</span>Working code</h2>
+  <p>Build bottom-up: the values, the cursor, then <code>Topic</code> (the heart), then the worker and the broker. If time is short, write <b>5.3</b> and <b>5.6</b> first. The code uses Lombok for getters and constructors.</p>
+
+  <h3>5.1 Message, Delivery, StartFrom — immutable values</h3>
+<div class="code"><div class="chead"><span>model/Message.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Immutable, so any number of threads can read it without a lock
+@Getter
+public class Message {
+    private final String id = UUID.randomUUID().toString();   // for idempotent subscribers
+    private final String publisherId;
+    private final String payload;
+
+    public Message(String publisherId, String payload) {
+        if (payload == null) throw new IllegalArgumentException("payload must not be null");
+        this.publisherId = publisherId;
+        this.payload = payload;
+    }
+}</code></pre></div>
+<div class="code"><div class="chead"><span>model/Delivery.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// One message handed to one subscriber, plus its place in the log
+@Getter
+@AllArgsConstructor(access = AccessLevel.PACKAGE)
+public class Delivery {
+    private final String topicName;
+    private final int offset;
+    @Getter(AccessLevel.PACKAGE)
+    private final int epoch;            // the epoch of the subscription at poll time
+    private final Message message;
+}</code></pre></div>
+<div class="code"><div class="chead"><span>enums/StartFrom.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Where a new subscription starts to read
+public enum StartFrom {
+    EARLIEST,   // from offset 0: the full history
+    LATEST      // only messages published from now on
+}</code></pre></div>
+  <p class="why">All fields are <code>final</code>. Threads can share these objects with no lock. <code>epoch</code> is package-private: user code does not need it. <code>(topic, offset)</code> or <code>id</code> lets a subscriber detect a duplicate.</p>
+
+  <h3>5.2 Subscription — the cursor</h3>
+<div class="code"><div class="chead"><span>model/Subscription.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// One subscriber's cursor on one topic.
+// The three mutable fields are guarded by the lock of the topic. Only Topic touches them.
+public class Subscription {
+    @Getter
+    private final Subscriber subscriber;
+
+    int nextOffset;                     // next message to deliver
+    int epoch;                          // +1 on every seek, so a stale commit is visible
+    boolean closed;
+
+    Subscription(Subscriber subscriber, int startOffset) {
+        this.subscriber = subscriber;
+        this.nextOffset = startOffset;
+    }
+}</code></pre></div>
+  <p class="why">Plain fields, no <code>volatile</code>, no atomics. They are safe because only <code>Topic</code> touches them, and only under its lock. Package-private access makes the compiler enforce the first half of that rule.</p>
+
+  <h3>5.3 Topic — the monitor</h3>
+<div class="code"><div class="chead"><span>model/Topic.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// A monitor: one lock guards the log, the cursors and the closed flag.
+// No subscriber code ever runs while the lock is held.
+public class Topic {
+    @Getter
+    private final String name;
+
+    private final List&lt;Message&gt; log = new ArrayList&lt;&gt;();                     // append-only
+    private final Map&lt;String, Subscription&gt; subscriptions = new HashMap&lt;&gt;(); // subscriber id -&gt; cursor
+    private boolean closed;
+
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition changed = lock.newCondition();                   // log, cursor or flag changed
+
+    public Topic(String name) {
+        this.name = name;
+    }
+
+    // ---- publisher side ----
+
+    public int append(Message message) {
+        lock.lock();
+        try {
+            requireOpen();
+            log.add(message);
+            changed.signalAll();        // every subscriber wants this message
+            return log.size() - 1;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // ---- worker side ----
+
+    // Waits for the next message. Returns null when the worker must stop.
+    public Delivery poll(Subscription s) throws InterruptedException {
+        lock.lock();
+        try {
+            while (!s.closed &amp;&amp; !closed &amp;&amp; !hasNext(s)) {   // while, not if
+                changed.await();                            // releases the lock while it waits
+            }
+            if (s.closed || !hasNext(s)) return null;       // a closed topic drains its backlog first
+            return new Delivery(name, s.nextOffset, s.epoch, log.get(s.nextOffset));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Moves the cursor after the subscriber finished. A seek in the meantime wins.
+    public boolean commit(Subscription s, Delivery d) {
+        lock.lock();
+        try {
+            if (s.epoch != d.getEpoch()) return false;
+            s.nextOffset = d.getOffset() + 1;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // ---- admin side ----
+
+    public Subscription subscribe(Subscriber subscriber, StartFrom startFrom) {
+        lock.lock();
+        try {
+            requireOpen();
+            if (subscriptions.containsKey(subscriber.getId())) {
+                throw new IllegalArgumentException(subscriber.getId() + " is already subscribed to " + name);
+            }
+            int start = startFrom == StartFrom.EARLIEST ? 0 : log.size();
+            Subscription s = new Subscription(subscriber, start);
+            subscriptions.put(subscriber.getId(), s);
+            return s;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void unsubscribe(String subscriberId) {
+        lock.lock();
+        try {
+            find(subscriberId).closed = true;
+            subscriptions.remove(subscriberId);
+            changed.signalAll();        // wake the worker so that it can stop
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public void seek(String subscriberId, int offset) {
+        lock.lock();
+        try {
+            requireOpen();
+            Subscription s = find(subscriberId);
+            if (offset &lt; 0 || offset &gt; log.size()) {
+                throw new IllegalArgumentException("offset must be 0.." + log.size());
+            }
+            s.nextOffset = offset;
+            s.epoch++;                  // makes the commit of an in-flight delivery stale
+            changed.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Messages this subscriber has not finished yet
+    public int lag(String subscriberId) {
+        lock.lock();
+        try {
+            return log.size() - find(subscriberId).nextOffset;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // No new messages. Workers finish the backlog, then stop.
+    public void close() {
+        lock.lock();
+        try {
+            closed = true;
+            changed.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // ---- helpers: call only while you hold the lock ----
+
+    private boolean hasNext(Subscription s) {
+        return s.nextOffset &lt; log.size();
+    }
+
+    private Subscription find(String subscriberId) {
+        Subscription s = subscriptions.get(subscriberId);
+        if (s == null) throw new IllegalArgumentException(subscriberId + " is not subscribed to " + name);
+        return s;
+    }
+
+    private void requireOpen() {
+        if (closed) throw new IllegalStateException("topic " + name + " is closed");
+    }
+}</code></pre></div>
+  <p class="why"><b>Learn <code>append</code>, <code>poll</code> and <code>commit</code> by heart.</b> Everything else is a variation. Note that <code>poll</code> does not move the cursor; only <code>commit</code> does. That is what gives at-least-once.</p>
+  <p class="why">One condition is enough. A wake-up after a <code>seek</code> also wakes workers that have nothing to do; they check and sleep again. If that cost shows up in a profile, give each subscription its own <code>Condition</code>.</p>
+
+  <h3>5.4 Subscriber and Publisher — the two ends</h3>
+<div class="code"><div class="chead"><span>subscriber/Subscriber.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Observer. One subscription calls onMessage from one thread at a time.
+// A subscriber on two topics gets calls from two threads, so it must be thread-safe.
+public interface Subscriber {
+    String getId();
+
+    void onMessage(Delivery delivery) throws Exception;
+}</code></pre></div>
+<div class="code"><div class="chead"><span>subscriber/PrintSubscriber.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Prints each message, after a delay that stands for real work
+@AllArgsConstructor
+public class PrintSubscriber implements Subscriber {
+    @Getter
+    private final String id;
+    private final long workMillis;
+
+    @Override
+    public void onMessage(Delivery d) throws InterruptedException {
+        Thread.sleep(workMillis);
+        System.out.println("  " + id + " &lt;- " + d.getTopicName() + "[" + d.getOffset() + "] "
+                + d.getMessage().getPayload());
+    }
+}</code></pre></div>
+<div class="code"><div class="chead"><span>publisher/Publisher.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Knows the broker and a topic name. Never knows the subscribers.
+@AllArgsConstructor
+public class Publisher {
+    @Getter
+    private final String id;
+    private final Broker broker;
+
+    public int publish(String topicName, String payload) {
+        return broker.publish(topicName, new Message(id, payload));
+    }
+}</code></pre></div>
+
+  <h3>5.5 Retry and dead letters</h3>
+<div class="code"><div class="chead"><span>retry/RetryPolicy.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Strategy: what to do after attempt number n failed (n starts at 1)
+public interface RetryPolicy {
+    boolean shouldRetry(int attempt);
+
+    long delayMillis(int attempt);
+}</code></pre></div>
+<div class="code"><div class="chead"><span>retry/FixedDelayRetry.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">@AllArgsConstructor
+public class FixedDelayRetry implements RetryPolicy {
+    private final int maxAttempts;
+    private final long delayMillis;
+
+    @Override
+    public boolean shouldRetry(int attempt) {
+        return attempt &lt; maxAttempts;
+    }
+
+    @Override
+    public long delayMillis(int attempt) {
+        return delayMillis;
+    }
+}</code></pre></div>
+<div class="code"><div class="chead"><span>retry/ExponentialBackoffRetry.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// 100, 200, 400, ... up to a cap
+@AllArgsConstructor
+public class ExponentialBackoffRetry implements RetryPolicy {
+    private final int maxAttempts;
+    private final long baseMillis;
+    private final long capMillis;
+
+    @Override
+    public boolean shouldRetry(int attempt) {
+        return attempt &lt; maxAttempts;
+    }
+
+    @Override
+    public long delayMillis(int attempt) {
+        int doublings = Math.min(attempt - 1, 20);      // no long overflow
+        return Math.min(capMillis, baseMillis &lt;&lt; doublings);
+    }
+}</code></pre></div>
+<div class="code"><div class="chead"><span>retry/DeadLetter.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// A message that one subscriber could not process
+@Getter
+@AllArgsConstructor
+public class DeadLetter {
+    private final String subscriberId;
+    private final Delivery delivery;
+    private final String error;
+}</code></pre></div>
+<div class="code"><div class="chead"><span>retry/DeadLetterQueue.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Many workers add, an operator reads
+public class DeadLetterQueue {
+    private final Queue&lt;DeadLetter&gt; letters = new ConcurrentLinkedQueue&lt;&gt;();
+
+    public void add(DeadLetter letter) {
+        letters.add(letter);
+    }
+
+    public List&lt;DeadLetter&gt; snapshot() {
+        return List.copyOf(letters);
+    }
+}</code></pre></div>
+  <p class="why">A policy has no state, so all workers share one object. The dead letter store has many writers; <code>ConcurrentLinkedQueue</code> handles that alone.</p>
+
+  <h3>5.6 SubscriptionWorker — the loop</h3>
+<div class="code"><div class="chead"><span>worker/SubscriptionWorker.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// One per subscription: poll -&gt; deliver -&gt; commit, until poll returns null.
+// poll and commit take the topic lock. deliver runs with no lock.
+@AllArgsConstructor
+public class SubscriptionWorker implements Runnable {
+    private final Topic topic;
+    private final Subscription subscription;
+    private final RetryPolicy retryPolicy;
+    private final DeadLetterQueue deadLetters;
+
+    @Override
+    public void run() {
+        try {
+            Delivery delivery;
+            while ((delivery = topic.poll(subscription)) != null) {
+                deliver(delivery);
+                topic.commit(subscription, delivery);   // after the work: at-least-once
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();         // forced stop: no commit
+        }
+    }
+
+    // A bad message must not kill the worker and must not block the messages after it
+    private void deliver(Delivery delivery) throws InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                subscription.getSubscriber().onMessage(delivery);
+                return;
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                if (!retryPolicy.shouldRetry(attempt)) {
+                    deadLetters.add(new DeadLetter(
+                            subscription.getSubscriber().getId(), delivery, e.getMessage()));
+                    return;
+                }
+                Thread.sleep(retryPolicy.delayMillis(attempt));
+            }
+        }
+    }
+}</code></pre></div>
+  <p class="why"><code>InterruptedException</code> is caught before <code>Exception</code>, on purpose. It means “stop now”. If the retry loop treated it as a failure, <code>shutdownNow()</code> could not stop the worker.</p>
+  <p class="why">The retry blocks this subscription only: order is kept, others go on. If you must not wait, send the message to a retry topic — and lose the order.</p>
+
+  <h3>5.7 Broker — the facade</h3>
+<div class="code"><div class="chead"><span>service/Broker.java</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Facade: topics, subscriptions and worker threads behind one API
+public class Broker {
+    private final Map&lt;String, Topic&gt; topics = new ConcurrentHashMap&lt;&gt;();
+    private final DeadLetterQueue deadLetters = new DeadLetterQueue();
+    private final RetryPolicy retryPolicy;
+
+    // Each worker holds its thread for life. A fixed pool would starve the last subscriptions.
+    private final ExecutorService workers = Executors.newCachedThreadPool();
+    private volatile boolean running = true;
+
+    public Broker(RetryPolicy retryPolicy) {
+        this.retryPolicy = retryPolicy;
+    }
+
+    public void createTopic(String name) {
+        requireRunning();
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("topic name is required");
+        if (topics.putIfAbsent(name, new Topic(name)) != null) {        // atomic check + put
+            throw new IllegalArgumentException("topic " + name + " already exists");
+        }
+    }
+
+    // Appends and returns. Does not wait for any subscriber.
+    public int publish(String topicName, Message message) {
+        return topic(topicName).append(message);
+    }
+
+    public void subscribe(String topicName, Subscriber subscriber, StartFrom startFrom) {
+        Topic topic = topic(topicName);
+        Subscription subscription = topic.subscribe(subscriber, startFrom);
+        workers.execute(new SubscriptionWorker(topic, subscription, retryPolicy, deadLetters));
+    }
+
+    public void unsubscribe(String topicName, String subscriberId) {
+        topic(topicName).unsubscribe(subscriberId);
+    }
+
+    public void resetOffset(String topicName, String subscriberId, int offset) {
+        topic(topicName).seek(subscriberId, offset);
+    }
+
+    public int lag(String topicName, String subscriberId) {
+        return topic(topicName).lag(subscriberId);
+    }
+
+    public List&lt;DeadLetter&gt; deadLetters() {
+        return deadLetters.snapshot();
+    }
+
+    // Graceful first (drain the backlog), forced after the timeout. True = everything drained.
+    public boolean shutdown(long timeoutMillis) throws InterruptedException {
+        running = false;
+        topics.values().forEach(Topic::close);
+        workers.shutdown();
+        if (workers.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)) return true;
+        workers.shutdownNow();          // interrupts the workers that still wait or work
+        return false;
+    }
+
+    private Topic topic(String name) {
+        requireRunning();
+        Topic topic = name == null ? null : topics.get(name);
+        if (topic == null) throw new IllegalArgumentException("no topic named " + name);
+        return topic;
+    }
+
+    private void requireRunning() {
+        if (!running) throw new IllegalStateException("broker is shut down");
+    }
+}</code></pre></div>
+  <p class="why">The broker has no lock. <code>ConcurrentHashMap</code> guards the topic map, each topic guards itself. <code>shutdown</code> is in two steps: close the topics (workers drain and return), then interrupt what is left after the timeout.</p>
+
+  <h3>5.8 Main — the client</h3>
+<div class="code"><div class="chead"><span>Main.java (short form)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">Broker broker = new Broker(new FixedDelayRetry(3, 10));
+Publisher shop = new Publisher("shop", broker);
+
+broker.createTopic("orders");
+broker.subscribe("orders", new PrintSubscriber("email", 5), StartFrom.EARLIEST);
+broker.subscribe("orders", new PrintSubscriber("billing", 12), StartFrom.EARLIEST);
+shop.publish("orders", "o1");                    // both get it
+
+broker.resetOffset("orders", "email", 0);        // replay, email only
+broker.lag("orders", "billing");                 // how far behind?
+broker.unsubscribe("orders", "billing");
+broker.shutdown(5000);                           // drain, then stop</code></pre></div>
+
+  <h3 id="refs">5.9 Compared with the two reference solutions</h3>
+  <p>This design starts from <a href="https://github.com/anomaly2104/low-level-design-messaging-queue-pub-sub" target="_blank" rel="noopener">Udit Agarwal</a>'s code (<a href="https://youtu.be/4BEzgPlLKTo" target="_blank" rel="noopener">video</a>) and from <a href="https://github.com/aryan-0077/CWA-LowLevelDesignCode/tree/main/10_LLD_Concurrency_Interview_Problems/02_Design_Pub_Sub_Model_Kafka" target="_blank" rel="noopener">CodeWithAryan</a>'s code. Both are good 45-minute answers: the log + offset model is the same. Each row marked <b>ran it</b> is a problem we reproduced with a small test on their code.</p>
+  <div class="tablewrap"><table><thead><tr><th>Topic</th><th>Udit Agarwal</th><th>CodeWithAryan</th><th>This code</th></tr></thead><tbody>
+      <tr><td>Log + offset per subscriber</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Lock while the callback runs</td><td><b>Held</b> (<code>synchronized (topicSubscriber)</code> around <code>consume</code>). The publish thread blocks on the slow subscriber before it reaches the next one. <b>Ran it:</b> slow = 2 s, message published at 0.5 s, the <i>fast</i> subscriber got it at 4.0 s.</td><td>Not held. Good.</td><td>Not held</td></tr>
+      <tr><td>Offset moves</td><td>After the callback, by CAS → at-least-once. <b>Ran it:</b> reset to the offset in flight is lost (ABA).</td><td>Before the callback, <code>getAndIncrement</code> → at-most-once. A crash in the callback loses the message.</td><td>After, with an epoch check</td></tr>
+      <tr><td>Callback throws</td><td>Worker thread dies. <b>Ran it:</b> later messages never arrive.</td><td>Same, and silent: <code>submit</code> keeps the exception in a Future nobody reads. <b>Ran it.</b></td><td>Retry, dead letter, go on</td></tr>
+      <tr><td>Reads of the log</td><td><code>ArrayList</code> read with no lock</td><td><code>getMessages()</code> is synchronized, but it returns a live view; <code>size()</code> and <code>get()</code> then run with no lock</td><td>Always under the lock</td></tr>
+      <tr><td>Bad offset</td><td>Accepted</td><td>Accepted. <b>Ran it:</b> reset to −1 kills the worker for good.</td><td>Refused</td></tr>
+      <tr><td>Subscriber list / worker map</td><td><code>ArrayList</code> + <code>HashMap</code>, many publish threads, no lock (check-then-act)</td><td><code>CopyOnWriteArrayList</code> + <code>ConcurrentHashMap</code>. Good.</td><td>Under the topic lock</td></tr>
+      <tr><td>Threads</td><td>A new thread per publish; workers never end, so the JVM does not exit</td><td>Cached pool. <b>Ran it:</b> <code>shutdown()</code> takes 5 s each time, because idle workers wait forever</td><td>Cached pool; idle workers end at once on close</td></tr>
+      <tr><td>Retry, dead letters, unsubscribe, EARLIEST / LATEST</td><td>No</td><td>No</td><td>Yes</td></tr>
+</tbody></table></div>
+  <div class="callout info"><b class="t">How to use this in the interview</b>Write the simple version first. Then improve it aloud: “I hold the lock during the callback, so a slow subscriber blocks the publisher. I move the callback out.” The step from one to the other scores more than the final code.</div>
+</div>
+</section>
+
+<!-- ============ 6. RUN AND TEST ============ -->
+<section id="try">
+<div class="prose">
+  <h2><span class="secnum">6</span>Run and Test</h2>
+  <p>The full <code>pub_sub</code> package, file by file. Click a file to open it. Start with <b>Main.java</b>, then follow the calls: <code>Broker.publish</code> → <code>Topic.append</code> → <code>SubscriptionWorker.run</code> → <code>Topic.poll</code> → <code>deliver</code> → <code>Topic.commit</code>.
+  <a href="https://github.com/harikrishna8121999/java-low-level-design/tree/main/src/main/java/org/nailyourinterview/lld/pub_sub" target="_blank" rel="noopener">Open on GitHub ↗</a> <span style="color:var(--muted)">(after you push it)</span></p>
+</div>
+<div class="ide" id="ide">
+  <aside class="ide-side">
+    <div class="ide-lang">☕ Java</div>
+    <div class="ide-files">📁 Files <span class="ide-cnt" id="ideCnt"></span></div>
+    <div class="ide-tree" id="ideTree"></div>
+  </aside>
+  <div class="ide-main">
+    <div class="ide-head">
+      <span class="ide-fico">{ }</span><b id="ideTitle"></b><span class="ide-badge" id="ideBadge">MAIN</span>
+      <span class="sp"></span>
+      <button class="ide-ib" type="button" id="ideCopy" title="Copy file">⧉</button>
+      <button class="ide-ib" type="button" id="ideFs" title="Full screen">⤢</button>
+    </div>
+    <div class="ide-tabs" id="ideTabs"></div>
+    <div class="ide-code" id="ideScroll"><div class="ide-gutter" id="ideGutter"></div><pre><code class="language-java" id="ideCode"></code></pre></div>
+    <div class="ide-foot">
+      <button class="ide-otab" type="button" id="ideOutTab">Output</button>
+      <span class="sp"></span>
+      <button class="ide-run" type="button" id="ideRun">▶ Run</button>
+    </div>
+    <div class="ide-out" id="ideOut" hidden>
+      <div class="ide-outnote">Recorded run of <code>Main</code> (a browser cannot run Java). Ten scenarios: fan-out, slow subscriber, replay, reset in flight, EARLIEST / LATEST, retry and dead letter, unsubscribe, bad input, 4 publishers × 1000 messages with 3 readers, and graceful shutdown. In part 1 the lines of the two subscribers can mix in another way on your machine; the order inside one subscriber cannot.</div>
+      <pre id="ideOutPre"></pre>
+    </div>
+  </div>
+</div>
+<script type="application/json" id="repoFiles">{"files": [{"path": "enums/StartFrom.java", "code": "package org.nailyourinterview.lld.pub_sub.enums;\n\n// Where a new subscription starts to read\npublic enum StartFrom {\n    EARLIEST,   // from offset 0: the full history\n    LATEST      // only messages published from now on\n}\n"}, {"path": "model/Delivery.java", "code": "package org.nailyourinterview.lld.pub_sub.model;\n\nimport lombok.AccessLevel;\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\n\n// One message handed to one subscriber, plus its place in the log\n@Getter\n@AllArgsConstructor(access = AccessLevel.PACKAGE)\npublic class Delivery {\n    private final String topicName;\n    private final int offset;\n    @Getter(AccessLevel.PACKAGE)\n    private final int epoch;            // the epoch of the subscription at poll time\n    private final Message message;\n}\n"}, {"path": "model/Message.java", "code": "package org.nailyourinterview.lld.pub_sub.model;\n\nimport lombok.Getter;\n\nimport java.util.UUID;\n\n// Immutable, so any number of threads can read it without a lock\n@Getter\npublic class Message {\n    private final String id = UUID.randomUUID().toString();   // for idempotent subscribers\n    private final String publisherId;\n    private final String payload;\n\n    public Message(String publisherId, String payload) {\n        if (payload == null) throw new IllegalArgumentException(\"payload must not be null\");\n        this.publisherId = publisherId;\n        this.payload = payload;\n    }\n}\n"}, {"path": "model/Subscription.java", "code": "package org.nailyourinterview.lld.pub_sub.model;\n\nimport lombok.Getter;\nimport org.nailyourinterview.lld.pub_sub.subscriber.Subscriber;\n\n// One subscriber's cursor on one topic.\n// The three mutable fields are guarded by the lock of the topic. Only Topic touches them.\npublic class Subscription {\n    @Getter\n    private final Subscriber subscriber;\n\n    int nextOffset;                     // next message to deliver\n    int epoch;                          // +1 on every seek, so a stale commit is visible\n    boolean closed;\n\n    Subscription(Subscriber subscriber, int startOffset) {\n        this.subscriber = subscriber;\n        this.nextOffset = startOffset;\n    }\n}\n"}, {"path": "model/Topic.java", "code": "package org.nailyourinterview.lld.pub_sub.model;\n\nimport lombok.Getter;\nimport org.nailyourinterview.lld.pub_sub.enums.StartFrom;\nimport org.nailyourinterview.lld.pub_sub.subscriber.Subscriber;\n\nimport java.util.ArrayList;\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.locks.Condition;\nimport java.util.concurrent.locks.ReentrantLock;\n\n// A monitor: one lock guards the log, the cursors and the closed flag.\n// No subscriber code ever runs while the lock is held.\npublic class Topic {\n    @Getter\n    private final String name;\n\n    private final List<Message> log = new ArrayList<>();                     // append-only\n    private final Map<String, Subscription> subscriptions = new HashMap<>(); // subscriber id -> cursor\n    private boolean closed;\n\n    private final ReentrantLock lock = new ReentrantLock();\n    private final Condition changed = lock.newCondition();                   // log, cursor or flag changed\n\n    public Topic(String name) {\n        this.name = name;\n    }\n\n    // ---- publisher side ----\n\n    public int append(Message message) {\n        lock.lock();\n        try {\n            requireOpen();\n            log.add(message);\n            changed.signalAll();        // every subscriber wants this message\n            return log.size() - 1;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // ---- worker side ----\n\n    // Waits for the next message. Returns null when the worker must stop.\n    public Delivery poll(Subscription s) throws InterruptedException {\n        lock.lock();\n        try {\n            while (!s.closed && !closed && !hasNext(s)) {   // while, not if\n                changed.await();                            // releases the lock while it waits\n            }\n            if (s.closed || !hasNext(s)) return null;       // a closed topic drains its backlog first\n            return new Delivery(name, s.nextOffset, s.epoch, log.get(s.nextOffset));\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // Moves the cursor after the subscriber finished. A seek in the meantime wins.\n    public boolean commit(Subscription s, Delivery d) {\n        lock.lock();\n        try {\n            if (s.epoch != d.getEpoch()) return false;\n            s.nextOffset = d.getOffset() + 1;\n            return true;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // ---- admin side ----\n\n    public Subscription subscribe(Subscriber subscriber, StartFrom startFrom) {\n        lock.lock();\n        try {\n            requireOpen();\n            if (subscriptions.containsKey(subscriber.getId())) {\n                throw new IllegalArgumentException(subscriber.getId() + \" is already subscribed to \" + name);\n            }\n            int start = startFrom == StartFrom.EARLIEST ? 0 : log.size();\n            Subscription s = new Subscription(subscriber, start);\n            subscriptions.put(subscriber.getId(), s);\n            return s;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public void unsubscribe(String subscriberId) {\n        lock.lock();\n        try {\n            find(subscriberId).closed = true;\n            subscriptions.remove(subscriberId);\n            changed.signalAll();        // wake the worker so that it can stop\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public void seek(String subscriberId, int offset) {\n        lock.lock();\n        try {\n            requireOpen();\n            Subscription s = find(subscriberId);\n            if (offset < 0 || offset > log.size()) {\n                throw new IllegalArgumentException(\"offset must be 0..\" + log.size());\n            }\n            s.nextOffset = offset;\n            s.epoch++;                  // makes the commit of an in-flight delivery stale\n            changed.signalAll();\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // Messages this subscriber has not finished yet\n    public int lag(String subscriberId) {\n        lock.lock();\n        try {\n            return log.size() - find(subscriberId).nextOffset;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // No new messages. Workers finish the backlog, then stop.\n    public void close() {\n        lock.lock();\n        try {\n            closed = true;\n            changed.signalAll();\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    // ---- helpers: call only while you hold the lock ----\n\n    private boolean hasNext(Subscription s) {\n        return s.nextOffset < log.size();\n    }\n\n    private Subscription find(String subscriberId) {\n        Subscription s = subscriptions.get(subscriberId);\n        if (s == null) throw new IllegalArgumentException(subscriberId + \" is not subscribed to \" + name);\n        return s;\n    }\n\n    private void requireOpen() {\n        if (closed) throw new IllegalStateException(\"topic \" + name + \" is closed\");\n    }\n}\n"}, {"path": "publisher/Publisher.java", "code": "package org.nailyourinterview.lld.pub_sub.publisher;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\nimport org.nailyourinterview.lld.pub_sub.model.Message;\nimport org.nailyourinterview.lld.pub_sub.service.Broker;\n\n// Knows the broker and a topic name. Never knows the subscribers.\n@AllArgsConstructor\npublic class Publisher {\n    @Getter\n    private final String id;\n    private final Broker broker;\n\n    public int publish(String topicName, String payload) {\n        return broker.publish(topicName, new Message(id, payload));\n    }\n}\n"}, {"path": "retry/DeadLetter.java", "code": "package org.nailyourinterview.lld.pub_sub.retry;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\nimport org.nailyourinterview.lld.pub_sub.model.Delivery;\n\n// A message that one subscriber could not process\n@Getter\n@AllArgsConstructor\npublic class DeadLetter {\n    private final String subscriberId;\n    private final Delivery delivery;\n    private final String error;\n}\n"}, {"path": "retry/DeadLetterQueue.java", "code": "package org.nailyourinterview.lld.pub_sub.retry;\n\nimport java.util.List;\nimport java.util.Queue;\nimport java.util.concurrent.ConcurrentLinkedQueue;\n\n// Many workers add, an operator reads\npublic class DeadLetterQueue {\n    private final Queue<DeadLetter> letters = new ConcurrentLinkedQueue<>();\n\n    public void add(DeadLetter letter) {\n        letters.add(letter);\n    }\n\n    public List<DeadLetter> snapshot() {\n        return List.copyOf(letters);\n    }\n}\n"}, {"path": "retry/ExponentialBackoffRetry.java", "code": "package org.nailyourinterview.lld.pub_sub.retry;\n\nimport lombok.AllArgsConstructor;\n\n// 100, 200, 400, ... up to a cap\n@AllArgsConstructor\npublic class ExponentialBackoffRetry implements RetryPolicy {\n    private final int maxAttempts;\n    private final long baseMillis;\n    private final long capMillis;\n\n    @Override\n    public boolean shouldRetry(int attempt) {\n        return attempt < maxAttempts;\n    }\n\n    @Override\n    public long delayMillis(int attempt) {\n        int doublings = Math.min(attempt - 1, 20);      // no long overflow\n        return Math.min(capMillis, baseMillis << doublings);\n    }\n}\n"}, {"path": "retry/FixedDelayRetry.java", "code": "package org.nailyourinterview.lld.pub_sub.retry;\n\nimport lombok.AllArgsConstructor;\n\n@AllArgsConstructor\npublic class FixedDelayRetry implements RetryPolicy {\n    private final int maxAttempts;\n    private final long delayMillis;\n\n    @Override\n    public boolean shouldRetry(int attempt) {\n        return attempt < maxAttempts;\n    }\n\n    @Override\n    public long delayMillis(int attempt) {\n        return delayMillis;\n    }\n}\n"}, {"path": "retry/RetryPolicy.java", "code": "package org.nailyourinterview.lld.pub_sub.retry;\n\n// Strategy: what to do after attempt number n failed (n starts at 1)\npublic interface RetryPolicy {\n    boolean shouldRetry(int attempt);\n\n    long delayMillis(int attempt);\n}\n"}, {"path": "service/Broker.java", "code": "package org.nailyourinterview.lld.pub_sub.service;\n\nimport org.nailyourinterview.lld.pub_sub.enums.StartFrom;\nimport org.nailyourinterview.lld.pub_sub.model.Message;\nimport org.nailyourinterview.lld.pub_sub.model.Subscription;\nimport org.nailyourinterview.lld.pub_sub.model.Topic;\nimport org.nailyourinterview.lld.pub_sub.retry.DeadLetter;\nimport org.nailyourinterview.lld.pub_sub.retry.DeadLetterQueue;\nimport org.nailyourinterview.lld.pub_sub.retry.RetryPolicy;\nimport org.nailyourinterview.lld.pub_sub.subscriber.Subscriber;\nimport org.nailyourinterview.lld.pub_sub.worker.SubscriptionWorker;\n\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.TimeUnit;\n\n// Facade: topics, subscriptions and worker threads behind one API\npublic class Broker {\n    private final Map<String, Topic> topics = new ConcurrentHashMap<>();\n    private final DeadLetterQueue deadLetters = new DeadLetterQueue();\n    private final RetryPolicy retryPolicy;\n\n    // Each worker holds its thread for life. A fixed pool would starve the last subscriptions.\n    private final ExecutorService workers = Executors.newCachedThreadPool();\n    private volatile boolean running = true;\n\n    public Broker(RetryPolicy retryPolicy) {\n        this.retryPolicy = retryPolicy;\n    }\n\n    public void createTopic(String name) {\n        requireRunning();\n        if (name == null || name.isBlank()) throw new IllegalArgumentException(\"topic name is required\");\n        if (topics.putIfAbsent(name, new Topic(name)) != null) {        // atomic check + put\n            throw new IllegalArgumentException(\"topic \" + name + \" already exists\");\n        }\n    }\n\n    // Appends and returns. Does not wait for any subscriber.\n    public int publish(String topicName, Message message) {\n        return topic(topicName).append(message);\n    }\n\n    public void subscribe(String topicName, Subscriber subscriber, StartFrom startFrom) {\n        Topic topic = topic(topicName);\n        Subscription subscription = topic.subscribe(subscriber, startFrom);\n        workers.execute(new SubscriptionWorker(topic, subscription, retryPolicy, deadLetters));\n    }\n\n    public void unsubscribe(String topicName, String subscriberId) {\n        topic(topicName).unsubscribe(subscriberId);\n    }\n\n    public void resetOffset(String topicName, String subscriberId, int offset) {\n        topic(topicName).seek(subscriberId, offset);\n    }\n\n    public int lag(String topicName, String subscriberId) {\n        return topic(topicName).lag(subscriberId);\n    }\n\n    public List<DeadLetter> deadLetters() {\n        return deadLetters.snapshot();\n    }\n\n    // Graceful first (drain the backlog), forced after the timeout. True = everything drained.\n    public boolean shutdown(long timeoutMillis) throws InterruptedException {\n        running = false;\n        topics.values().forEach(Topic::close);\n        workers.shutdown();\n        if (workers.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)) return true;\n        workers.shutdownNow();          // interrupts the workers that still wait or work\n        return false;\n    }\n\n    private Topic topic(String name) {\n        requireRunning();\n        Topic topic = name == null ? null : topics.get(name);\n        if (topic == null) throw new IllegalArgumentException(\"no topic named \" + name);\n        return topic;\n    }\n\n    private void requireRunning() {\n        if (!running) throw new IllegalStateException(\"broker is shut down\");\n    }\n}\n"}, {"path": "subscriber/PrintSubscriber.java", "code": "package org.nailyourinterview.lld.pub_sub.subscriber;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\nimport org.nailyourinterview.lld.pub_sub.model.Delivery;\n\n// Prints each message, after a delay that stands for real work\n@AllArgsConstructor\npublic class PrintSubscriber implements Subscriber {\n    @Getter\n    private final String id;\n    private final long workMillis;\n\n    @Override\n    public void onMessage(Delivery d) throws InterruptedException {\n        Thread.sleep(workMillis);\n        System.out.println(\"  \" + id + \" <- \" + d.getTopicName() + \"[\" + d.getOffset() + \"] \"\n                + d.getMessage().getPayload());\n    }\n}\n"}, {"path": "subscriber/Subscriber.java", "code": "package org.nailyourinterview.lld.pub_sub.subscriber;\n\nimport org.nailyourinterview.lld.pub_sub.model.Delivery;\n\n// Observer. One subscription calls onMessage from one thread at a time.\n// A subscriber on two topics gets calls from two threads, so it must be thread-safe.\npublic interface Subscriber {\n    String getId();\n\n    void onMessage(Delivery delivery) throws Exception;\n}\n"}, {"path": "worker/SubscriptionWorker.java", "code": "package org.nailyourinterview.lld.pub_sub.worker;\n\nimport lombok.AllArgsConstructor;\nimport org.nailyourinterview.lld.pub_sub.model.Delivery;\nimport org.nailyourinterview.lld.pub_sub.model.Subscription;\nimport org.nailyourinterview.lld.pub_sub.model.Topic;\nimport org.nailyourinterview.lld.pub_sub.retry.DeadLetter;\nimport org.nailyourinterview.lld.pub_sub.retry.DeadLetterQueue;\nimport org.nailyourinterview.lld.pub_sub.retry.RetryPolicy;\n\n// One per subscription: poll -> deliver -> commit, until poll returns null.\n// poll and commit take the topic lock. deliver runs with no lock.\n@AllArgsConstructor\npublic class SubscriptionWorker implements Runnable {\n    private final Topic topic;\n    private final Subscription subscription;\n    private final RetryPolicy retryPolicy;\n    private final DeadLetterQueue deadLetters;\n\n    @Override\n    public void run() {\n        try {\n            Delivery delivery;\n            while ((delivery = topic.poll(subscription)) != null) {\n                deliver(delivery);\n                topic.commit(subscription, delivery);   // after the work: at-least-once\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();         // forced stop: no commit\n        }\n    }\n\n    // A bad message must not kill the worker and must not block the messages after it\n    private void deliver(Delivery delivery) throws InterruptedException {\n        for (int attempt = 1; ; attempt++) {\n            try {\n                subscription.getSubscriber().onMessage(delivery);\n                return;\n            } catch (InterruptedException e) {\n                throw e;\n            } catch (Exception e) {\n                if (!retryPolicy.shouldRetry(attempt)) {\n                    deadLetters.add(new DeadLetter(\n                            subscription.getSubscriber().getId(), delivery, e.getMessage()));\n                    return;\n                }\n                Thread.sleep(retryPolicy.delayMillis(attempt));\n            }\n        }\n    }\n}\n"}, {"path": "Main.java", "code": "package org.nailyourinterview.lld.pub_sub;\n\nimport org.nailyourinterview.lld.pub_sub.enums.StartFrom;\nimport org.nailyourinterview.lld.pub_sub.model.Delivery;\nimport org.nailyourinterview.lld.pub_sub.publisher.Publisher;\nimport org.nailyourinterview.lld.pub_sub.retry.FixedDelayRetry;\nimport org.nailyourinterview.lld.pub_sub.service.Broker;\nimport org.nailyourinterview.lld.pub_sub.subscriber.PrintSubscriber;\nimport org.nailyourinterview.lld.pub_sub.subscriber.Subscriber;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport java.util.function.Consumer;\n\npublic class Main {\n    public static void main(String[] args) throws Exception {\n        Broker broker = new Broker(new FixedDelayRetry(3, 10));     // 3 attempts, 10 ms apart\n        Publisher shop = new Publisher(\"shop\", broker);\n\n        System.out.println(\"--- 1. Fan-out: each subscriber gets every message, in order ---\");\n        broker.createTopic(\"orders\");\n        broker.subscribe(\"orders\", new PrintSubscriber(\"email\", 5), StartFrom.EARLIEST);\n        broker.subscribe(\"orders\", new PrintSubscriber(\"billing\", 12), StartFrom.EARLIEST);\n        shop.publish(\"orders\", \"o1\");\n        shop.publish(\"orders\", \"o2\");\n        shop.publish(\"orders\", \"o3\");\n        await(broker, \"orders\", \"email\", \"billing\");\n\n        System.out.println(\"--- 2. A slow subscriber blocks nobody ---\");\n        broker.createTopic(\"clicks\");\n        Recorder fast = new Recorder(\"fast\", 0);\n        Recorder slow = new Recorder(\"slow\", 100);\n        broker.subscribe(\"clicks\", slow, StartFrom.EARLIEST);\n        broker.subscribe(\"clicks\", fast, StartFrom.EARLIEST);\n        for (int i = 1; i <= 5; i++) shop.publish(\"clicks\", \"c\" + i);\n        await(broker, \"clicks\", \"fast\");\n        System.out.println(\"fast has \" + fast.seen().size() + \" of 5, slow lag = \" + broker.lag(\"clicks\", \"slow\"));\n        await(broker, \"clicks\", \"slow\");\n        System.out.println(\"slow has \" + slow.seen().size() + \" of 5, lag = \" + broker.lag(\"clicks\", \"slow\"));\n\n        System.out.println(\"--- 3. Replay: move one cursor back ---\");\n        broker.resetOffset(\"orders\", \"email\", 1);\n        await(broker, \"orders\", \"email\");                           // billing gets nothing again\n\n        System.out.println(\"--- 4. Reset while a message is in flight ---\");\n        broker.createTopic(\"jobs\");\n        CountDownLatch started = new CountDownLatch(1);\n        CountDownLatch finish = new CountDownLatch(1);\n        Recorder job = new Recorder(\"job\", 0, d -> {\n            started.countDown();\n            awaitLatch(finish);\n        });\n        broker.subscribe(\"jobs\", job, StartFrom.EARLIEST);\n        shop.publish(\"jobs\", \"j1\");\n        started.await();                                            // j1 is in flight now\n        broker.resetOffset(\"jobs\", \"job\", 0);                       // same offset, so a plain CAS would lose it\n        finish.countDown();\n        await(broker, \"jobs\", \"job\");\n        System.out.println(\"job saw \" + job.seen());\n\n        System.out.println(\"--- 5. EARLIEST or LATEST ---\");\n        Recorder audit = new Recorder(\"audit\", 0);\n        Recorder live = new Recorder(\"live\", 0);\n        broker.subscribe(\"orders\", audit, StartFrom.EARLIEST);\n        broker.subscribe(\"orders\", live, StartFrom.LATEST);\n        shop.publish(\"orders\", \"o4\");\n        await(broker, \"orders\", \"audit\", \"live\", \"email\", \"billing\");\n        System.out.println(\"audit saw \" + audit.seen() + \", live saw \" + live.seen());\n\n        System.out.println(\"--- 6. Retry, then dead letter ---\");\n        broker.createTopic(\"payments\");\n        AtomicInteger p1Calls = new AtomicInteger();\n        Recorder gateway = new Recorder(\"gateway\", 0, d -> {\n            String p = d.getMessage().getPayload();\n            if (p.equals(\"p1\") && p1Calls.incrementAndGet() == 1) throw new IllegalStateException(\"timeout\");\n            if (p.equals(\"poison\")) throw new IllegalStateException(\"bad card data\");\n        });\n        broker.subscribe(\"payments\", gateway, StartFrom.EARLIEST);\n        shop.publish(\"payments\", \"p1\");                             // fails once, then works\n        shop.publish(\"payments\", \"poison\");                         // always fails\n        shop.publish(\"payments\", \"p2\");                             // must still arrive\n        await(broker, \"payments\", \"gateway\");\n        System.out.println(\"gateway saw \" + gateway.seen());\n        broker.deadLetters().forEach(l -> System.out.println(\"dead letter: \" + l.getSubscriberId() + \" \"\n                + l.getDelivery().getMessage().getPayload() + \" (\" + l.getError() + \")\"));\n\n        System.out.println(\"--- 7. Unsubscribe ---\");\n        broker.unsubscribe(\"orders\", \"live\");\n        shop.publish(\"orders\", \"o5\");\n        await(broker, \"orders\", \"audit\", \"email\", \"billing\");\n        System.out.println(\"audit has \" + audit.seen().size() + \", live has \" + live.seen().size());\n\n        System.out.println(\"--- 8. Invalid input ---\");\n        attempt(\"same topic twice\", () -> broker.createTopic(\"orders\"));\n        attempt(\"unknown topic\", () -> shop.publish(\"nope\", \"x\"));\n        attempt(\"null payload\", () -> shop.publish(\"orders\", null));\n        attempt(\"same subscriber twice\", () -> broker.subscribe(\"orders\", audit, StartFrom.LATEST));\n        attempt(\"offset past the end\", () -> broker.resetOffset(\"orders\", \"audit\", 99));\n        attempt(\"not subscribed\", () -> broker.unsubscribe(\"orders\", \"live\"));\n\n        System.out.println(\"--- 9. Many publishers, many subscribers ---\");\n        broker.createTopic(\"load\");\n        List<Recorder> readers = List.of(new Recorder(\"r1\", 0), new Recorder(\"r2\", 0), new Recorder(\"r3\", 0));\n        for (Recorder r : readers) broker.subscribe(\"load\", r, StartFrom.EARLIEST);\n        List<Thread> writers = new ArrayList<>();\n        for (int w = 0; w < 4; w++) {\n            Publisher p = new Publisher(\"w\" + w, broker);\n            Thread t = new Thread(() -> {\n                for (int i = 0; i < 1000; i++) p.publish(\"load\", p.getId() + \":\" + i);\n            });\n            writers.add(t);\n            t.start();\n        }\n        for (Thread t : writers) t.join();\n        await(broker, \"load\", \"r1\", \"r2\", \"r3\");\n        List<String> first = readers.get(0).seen();\n        for (Recorder r : readers) {\n            System.out.println(r.getId() + \": \" + r.seen().size() + \" messages, \"\n                    + r.seen().stream().distinct().count() + \" distinct, same order as r1: \" + r.seen().equals(first));\n        }\n        System.out.println(\"each publisher's own order kept: \" + ownOrderKept(first));\n\n        System.out.println(\"--- 10. Graceful shutdown ---\");\n        for (int i = 6; i <= 10; i++) shop.publish(\"clicks\", \"c\" + i);\n        System.out.println(\"slow lag before = \" + broker.lag(\"clicks\", \"slow\"));\n        System.out.println(\"drained: \" + broker.shutdown(5000));\n        System.out.println(\"slow has \" + slow.seen().size() + \" of 10\");\n        attempt(\"publish after shutdown\", () -> shop.publish(\"orders\", \"late\"));\n    }\n\n    // Keeps what it received, so that the demo can check it\n    private static class Recorder implements Subscriber {\n        private final String id;\n        private final long workMillis;\n        private final Consumer<Delivery> work;\n        private final List<String> seen = new ArrayList<>();\n\n        Recorder(String id, long workMillis) {\n            this(id, workMillis, d -> { });\n        }\n\n        Recorder(String id, long workMillis, Consumer<Delivery> work) {\n            this.id = id;\n            this.workMillis = workMillis;\n            this.work = work;\n        }\n\n        @Override\n        public String getId() {\n            return id;\n        }\n\n        @Override\n        public void onMessage(Delivery d) throws InterruptedException {\n            work.accept(d);\n            if (workMillis > 0) Thread.sleep(workMillis);\n            synchronized (seen) {\n                seen.add(d.getMessage().getPayload());\n            }\n        }\n\n        List<String> seen() {\n            synchronized (seen) {\n                return new ArrayList<>(seen);\n            }\n        }\n    }\n\n    // Lag counts messages that are not committed. Lag 0 = all work done.\n    private static void await(Broker broker, String topic, String... subscriberIds) throws InterruptedException {\n        for (String id : subscriberIds) {\n            while (broker.lag(topic, id) > 0) Thread.sleep(2);\n        }\n    }\n\n    private static void awaitLatch(CountDownLatch latch) {\n        try {\n            latch.await();\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n        }\n    }\n\n    private static boolean ownOrderKept(List<String> payloads) {\n        int[] next = new int[4];\n        for (String p : payloads) {\n            int writer = p.charAt(1) - '0';\n            if (Integer.parseInt(p.substring(3)) != next[writer]++) return false;\n        }\n        return true;\n    }\n\n    private static void attempt(String label, Runnable action) {\n        try {\n            action.run();\n            System.out.println(label + \" -> accepted\");\n        } catch (IllegalArgumentException | IllegalStateException e) {\n            System.out.println(label + \" -> rejected: \" + e.getMessage());\n        }\n    }\n}\n"}], "output": "--- 1. Fan-out: each subscriber gets every message, in order ---\n  email <- orders[0] o1\n  billing <- orders[0] o1\n  email <- orders[1] o2\n  email <- orders[2] o3\n  billing <- orders[1] o2\n  billing <- orders[2] o3\n--- 2. A slow subscriber blocks nobody ---\nfast has 5 of 5, slow lag = 5\nslow has 5 of 5, lag = 0\n--- 3. Replay: move one cursor back ---\n  email <- orders[1] o2\n  email <- orders[2] o3\n--- 4. Reset while a message is in flight ---\njob saw [j1, j1]\n--- 5. EARLIEST or LATEST ---\n  email <- orders[3] o4\n  billing <- orders[3] o4\naudit saw [o1, o2, o3, o4], live saw [o4]\n--- 6. Retry, then dead letter ---\ngateway saw [p1, p2]\ndead letter: gateway poison (bad card data)\n--- 7. Unsubscribe ---\n  email <- orders[4] o5\n  billing <- orders[4] o5\naudit has 5, live has 1\n--- 8. Invalid input ---\nsame topic twice -> rejected: topic orders already exists\nunknown topic -> rejected: no topic named nope\nnull payload -> rejected: payload must not be null\nsame subscriber twice -> rejected: audit is already subscribed to orders\noffset past the end -> rejected: offset must be 0..5\nnot subscribed -> rejected: live is not subscribed to orders\n--- 9. Many publishers, many subscribers ---\nr1: 4000 messages, 4000 distinct, same order as r1: true\nr2: 4000 messages, 4000 distinct, same order as r1: true\nr3: 4000 messages, 4000 distinct, same order as r1: true\neach publisher's own order kept: true\n--- 10. Graceful shutdown ---\nslow lag before = 5\ndrained: true\nslow has 10 of 10\npublish after shutdown -> rejected: broker is shut down\n", "main": "Main.java"}</script>
+</section>
+
+<!-- ============ 7. PATTERNS ============ -->
+<section id="patterns">
+<div class="prose">
+  <h2><span class="secnum">7</span>Design patterns</h2>
+  <p>Be honest in the interview. Say which patterns the code <i>uses</i> and which ones you <i>would add</i>.</p>
+  <div class="grid2">
+    <div class="card"><h4>Observer / Pub-Sub <span class="tag used">used</span></h4><p><code>Subscriber.onMessage</code> is the callback. Classic Observer calls observers from the subject, in its thread. Pub-sub puts a log and a worker thread between them.</p></div>
+    <div class="card"><h4>Monitor Object <span class="tag used">used</span></h4><p><code>Topic</code>: private state, one lock, one condition, short methods. No caller can touch the state without the lock.</p></div>
+    <div class="card"><h4>Producer–Consumer <span class="tag used">used</span></h4><p>Publishers append, workers poll. The difference: a read does not remove the message.</p></div>
+    <div class="card"><h4>Strategy <span class="tag used">used</span></h4><p><code>RetryPolicy</code> with fixed delay and exponential backoff. The worker does not know which.</p></div>
+    <div class="card"><h4>Facade <span class="tag used">used</span></h4><p><code>Broker</code> hides topics, workers, the pool and the dead letters.</p></div>
+    <div class="card"><h4>Immutable object <span class="tag used">used</span></h4><p><code>Message</code>, <code>Delivery</code>, <code>DeadLetter</code>. Safe to share with no lock.</p></div>
+    <div class="card"><h4>Decorator <span class="tag could">would add</span></h4><p><code>FilteringSubscriber</code>, <code>IdempotentSubscriber</code> (skips ids it has seen), <code>TimedSubscriber</code>.</p></div>
+    <div class="card"><h4>Partitioning <span class="tag could">would add</span></h4><p>N topics behind one name. Less lock waiting, order per key. Code below.</p></div>
+    <div class="card"><h4>Singleton broker / busy wait <span class="tag avoid">avoid</span></h4><p>A Singleton makes tests share topics. <code>while (empty) Thread.sleep(10)</code> burns CPU and adds delay; a Condition does neither.</p></div>
+  </div>
+  <div class="callout"><b class="t">SOLID check</b>
+    <ul>
+      <li><b>S</b> — Topic: state and waiting. Worker: the loop. RetryPolicy: when to try again. Broker: wiring and lifecycle.</li>
+      <li><b>O</b> — A new subscriber or retry rule is a new class.</li>
+      <li><b>L</b> — Any <code>Subscriber</code> works in any worker. The contract: it may block and it may throw.</li>
+      <li><b>I</b> — <code>Subscriber</code> and <code>RetryPolicy</code> have two methods each.</li>
+      <li><b>D</b> — The worker depends on <code>Subscriber</code> and <code>RetryPolicy</code> interfaces. <i>But</i> <code>Broker</code> creates its own thread pool; pass an <code>ExecutorService</code> in to finish the job.</li>
+    </ul>
+  </div>
+  <h3>Example: partitions, no change to Topic</h3>
+<div class="code"><div class="chead"><span>model/PartitionedTopic.java (would add)</span><button class="btn copy" type="button">Copy</button></div><pre><code class="language-java">// Each partition is one Topic: its own lock, its own log
+public class PartitionedTopic {
+    private final List&lt;Topic&gt; partitions = new ArrayList&lt;&gt;();
+
+    public PartitionedTopic(String name, int count) {
+        for (int i = 0; i &lt; count; i++) partitions.add(new Topic(name + "-" + i));
+    }
+
+    // Same key -&gt; same partition -&gt; order kept per key
+    public int append(String key, Message message) {
+        int p = Math.floorMod(key.hashCode(), partitions.size());   // hashCode can be negative
+        return partitions.get(p).append(message);
+    }
+
+    // Consumer group: member i of n reads partitions i, i + n, i + 2n, ...
+    public List&lt;Topic&gt; assignedTo(int member, int groupSize) {
+        List&lt;Topic&gt; mine = new ArrayList&lt;&gt;();
+        for (int i = member; i &lt; partitions.size(); i += groupSize) mine.add(partitions.get(i));
+        return mine;
+    }
+}</code></pre></div>
+  <p class="why">A member beyond the partition count gets an empty list: more consumers than partitions do not help. That is also true in Kafka.</p>
+</div>
+</section>
+
+<!-- ============ 8. SIMILAR ============ -->
+<section id="similar">
+<div class="prose">
+  <h2><span class="secnum">8</span>Similar problems</h2>
+  <p>A problem is similar only if <b>this model carries over</b>: producers write to a shared store under a lock, worker threads wait on a condition and process outside the lock. Ranked by how much you can reuse.</p>
+  <div class="callout info"><b class="t">The shared skeleton</b>
+    <p><code>lock + condition</code> · <code>while (nothing to do) await()</code> · change state + <code>signalAll()</code> · worker loop: take → work (no lock) → confirm · retry + dead letter · <code>closed</code> flag for a clean stop.</p>
+  </div>
+  <div class="tablewrap"><table><thead><tr><th>Problem</th><th>Reuse from this design</th><th>New part to learn</th></tr></thead><tbody>
+      <tr><td><b>Message queue</b> (SQS, RabbitMQ)<br><span class="pill easy" style="margin-top:4px;display:inline-block">closest</span></td><td>Topic, worker, retry, dead letters.</td><td>Each message goes to <i>one</i> consumer. Visibility timeout, ack / nack.</td></tr>
+      <tr><td><b>Kafka with partitions + consumer groups</b></td><td>Each partition is this <code>Topic</code>.</td><td>Partition assignment, rebalance, offset per group, retention.</td></tr>
+      <tr><td><b>Bounded blocking queue</b> (LeetCode 1188)</td><td>The lock + condition loop of <code>poll</code>.</td><td>Two conditions: <code>notFull</code> and <code>notEmpty</code>. Good speed drill: 10 minutes.</td></tr>
+      <tr><td><b>Delayed job scheduler / task scheduler</b></td><td>Worker loop, retry, shutdown.</td><td>A heap by run time; <code>awaitNanos</code> until the earliest job.</td></tr>
+      <tr><td><b>Thread pool executor</b></td><td>Workers, waiting, graceful vs forced shutdown.</td><td>Core / max size, rejection policy, futures.</td></tr>
+      <tr><td><b>In-process event bus</b></td><td>Topics, subscribers, dead letters.</td><td>Topic by event type (<code>Class&lt;T&gt;</code>), wildcard topics, sync vs async delivery.</td></tr>
+      <tr><td><b>Notification service</b></td><td>Fan-out, retry, backoff, dead letters.</td><td>Channels (mail, SMS, push), user preferences, rate limits.</td></tr>
+      <tr><td><b>Chat room</b></td><td>A room is a topic, a member is a subscription, unread count = lag.</td><td>Presence, membership, read receipts.</td></tr>
+</tbody></table></div>
+  <div class="callout tip"><b class="t">Practice order</b>Bounded blocking queue (the lock drill) → Pub-Sub (this) → message queue with ack → delayed scheduler → partitions + consumer groups.</div>
+</div>
+</section>
+
+<!-- ============ 9. RECAP ============ -->
+<section id="recap">
+<div class="prose">
+  <h2><span class="secnum">9</span>Revision cheat sheet</h2>
+  <p style="color:var(--muted)">Read top to bottom, in the order you speak in the interview. Then close your eyes and use the flip cards.</p>
+
+  <div class="tldr">
+    <span class="tldr-k">In one breath</span>
+    A <b>Topic</b> is an append-only log. A <b>Subscription</b> is a cursor (<code>nextOffset</code>, <code>epoch</code>) on it. One <code>ReentrantLock</code> + one <code>Condition</code> per topic guard both. <code>append</code> adds and calls <code>signalAll</code>. Each subscription has one <b>worker</b> thread: <code>poll</code> (waits under the lock) → <code>onMessage</code> (<b>no lock</b>) → <code>commit</code> (under the lock, refused if the epoch changed). Failures go through a <b>RetryPolicy</b>, then to the <b>dead letters</b>. <b>Broker</b> is the facade. Shutdown = close topics, drain, then interrupt.
+  </div>
+
+  <div class="tl">
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFF1F4;border-color:#A9B1BD">1</div>
+      <div class="tl-body">
+        <h4>Understand the system</h4>
+        <p class="say">Publishers write to topics. Every subscriber reads every message, in order, at its own speed, and can go back.</p>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#FFF6C7;border-color:#FFD43B">2</div>
+      <div class="tl-body">
+        <h4>Requirement gathering</h4>
+        <div class="bucket">
+          <span class="bk">Core</span><span>create topic · publish → offset · subscribe EARLIEST / LATEST · unsubscribe · order per topic · at-least-once · reset offset · retry + dead letter · lag · graceful shutdown</span>
+          <span class="bk">Extensibility</span><span>partitions · consumer groups · retention · bounded topic · filters · disk log · new retry rule</span>
+          <span class="bk">Dynamic</span><span>topics, subscribers and offsets at runtime, on live topics · validate inside the lock</span>
+          <span class="bk">High traffic</span><span>the core of the question · one lock per topic · wait on a Condition · user code outside the lock · one thread per subscription · partition a hot topic</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#FFE3E3;border-color:#F27474">3</div>
+      <div class="tl-body">
+        <h4>Core entities</h4>
+        <div class="chips">
+          <span class="chip">Broker</span><span class="chip hl">Topic (log + lock + condition)</span><span class="chip hl">Subscription (nextOffset, epoch)</span><span class="chip hl">SubscriptionWorker</span>
+          <span class="chip">Message, Delivery</span><span class="chip">Subscriber</span><span class="chip">Publisher</span><span class="chip">RetryPolicy → Fixed, Exponential</span><span class="chip">DeadLetterQueue</span><span class="chip">StartFrom</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFE7FF;border-color:#A98BF5">4</div>
+      <div class="tl-body">
+        <h4>Class diagram + flow</h4>
+        <div class="figure" id="figRev" style="margin:4px 0 0">
+  <div class="fhead"><b>Who owns what · who calls whom</b><span class="sp"></span>
+    <button class="btn" type="button" data-fs="figRev">⤢ Full screen</button>
+    <button class="btn primary" type="button" data-png="revSvg" data-name="pub-sub-revision.png">⬇ PNG</button>
+  </div>
+  <div class="canvas"><svg id="revSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-label="Class diagram with call flow"></svg></div>
+</div>
+      </div>
+    </div>
+
+    <div class="tl-step">
+      <div class="tl-dot" style="background:#EFF1F4;border-color:#A9B1BD">5</div>
+      <div class="tl-body">
+        <h4>Working code — the only lines to remember</h4>
+<pre class="tree"><span class="tc">// append (lock held)</span>
+log.add(message);  changed.signalAll();
+
+<span class="tc">// poll (lock held) — while, not if; await releases the lock</span>
+while (!s.closed &amp;&amp; !closed &amp;&amp; s.nextOffset &gt;= log.size()) changed.await();
+if (s.closed || s.nextOffset &gt;= log.size()) return null;   <span class="tc">// drained: stop</span>
+return new Delivery(name, s.nextOffset, s.epoch, log.get(s.nextOffset));
+
+<span class="tc">// worker — the middle line holds NO lock</span>
+while ((d = topic.poll(s)) != null) { deliver(d); topic.commit(s, d); }
+
+<span class="tc">// commit / seek (lock held) — the epoch makes a seek win</span>
+if (s.epoch != d.epoch) return false;  s.nextOffset = d.offset + 1;
+s.nextOffset = offset;  s.epoch++;  changed.signalAll();</pre>
+      </div>
+    </div>
+  </div>
+
+  <h3>Traps → fixes</h3>
+  <div class="tablewrap"><table class="traps"><tbody>
+      <tr><td><code>onMessage</code> inside the lock → one slow subscriber stops the publisher and the others</td><td>Poll under the lock, deliver without it, commit under the lock (done)</td></tr>
+      <tr><td><code>if (empty) await()</code> → a spurious wake-up reads past the end</td><td><code>while</code> (done)</td></tr>
+      <tr><td><code>signal()</code> in pub-sub → one subscriber wakes, the rest sleep</td><td><code>signalAll()</code> (done)</td></tr>
+      <tr><td>Offset moves before the callback → a crash loses the message</td><td>Commit after (done). Now duplicates are possible: make subscribers idempotent by message id</td></tr>
+      <tr><td><code>compareAndSet(old, old + 1)</code> commit → a reset to the same offset is lost (ABA)</td><td>Epoch number, checked under the lock (done)</td></tr>
+      <tr><td>Callback throws → the worker dies, messages stop with no error on screen</td><td>Catch, retry, dead letter (done)</td></tr>
+      <tr><td>Poison message retried forever → everything behind it waits</td><td>Max attempts, then dead letter (done)</td></tr>
+      <tr><td>Fixed thread pool → subscription N + 1 never runs</td><td>Cached pool (done), virtual threads, or short drain tasks</td></tr>
+      <tr><td><code>Collections.unmodifiableList(log)</code> as a getter → a live view, read with no lock</td><td>No getter for the log; read inside the monitor (done)</td></tr>
+      <tr><td>Offset stored in <code>Subscriber</code> → it cannot read two topics</td><td><code>Subscription</code> per (subscriber, topic) (done)</td></tr>
+      <tr><td>Swallow <code>InterruptedException</code> → <code>shutdownNow()</code> has no effect</td><td>Rethrow or restore the flag, leave the loop (done)</td></tr>
+      <tr><td>One subscriber on two topics → two threads call it at once</td><td>Known. Make that subscriber thread-safe, or use one object per topic</td></tr>
+      <tr><td>Subscriber ignores interrupts → a forced shutdown cannot stop it</td><td>Known. Java cannot kill a thread; document the contract</td></tr>
+      <tr><td>The log grows forever → out of memory</td><td>Open. Retention by size or age with a <code>baseOffset</code></td></tr>
+      <tr><td>Offsets and dead letters live in memory → a restart loses them</td><td>Open. Store them (Kafka keeps offsets in a topic)</td></tr>
+      <tr><td>Unsubscribe forgets the offset → a later subscribe starts again</td><td>Open. Keep the cursor by id and only stop the worker</td></tr>
+</tbody></table></div>
+
+  <h3>Patterns in one look</h3>
+  <div class="pat">
+    <div><span class="tag used">used</span>Observer · Monitor Object · Producer–Consumer · Strategy (RetryPolicy) · Facade · Immutable object</div>
+    <div><span class="tag could">add</span>Decorator (filter, idempotent, timed) · partitions + consumer groups · Repository (disk log)</div>
+    <div><span class="tag avoid">avoid</span>Singleton broker · busy wait · callback under a lock · one shared BlockingQueue per topic</div>
+  </div>
+
+  <h3>Test yourself</h3>
+  <div class="fc-bar">
+    <span style="color:var(--muted);font-size:14px">Say the answer out loud first. Then tap the card.</span>
+    <button class="btn" type="button" id="fcAll">Show all answers</button>
+  </div>
+  <div class="fc-grid" id="fcGrid">
+    <button class="fc" type="button"><span class="q">Queue or pub-sub: what is the difference?</span><span class="a">Queue: one consumer gets each message, then it is gone. Pub-sub: every subscriber gets it. The message stays; each subscriber moves its own cursor.</span></button>
+    <button class="fc" type="button"><span class="q">What state is shared, and what guards it?</span><span class="a">Per topic: the log, the cursors (<code>nextOffset</code>, <code>epoch</code>, <code>closed</code>) and the topic <code>closed</code> flag. One <code>ReentrantLock</code> per topic guards all of it.</span></button>
+    <button class="fc" type="button"><span class="q">What is a lost wake-up? Why can it not happen here?</span><span class="a">A signal sent between “check” and “sleep”. Here the check and <code>await()</code> hold the same lock as append + signal, and <code>await()</code> releases it and sleeps as one step.</span></button>
+    <button class="fc" type="button"><span class="q">Why <code>signalAll()</code> and not <code>signal()</code>?</span><span class="a">Every waiting subscriber wants the new message. <code>signal()</code> wakes one. In a work queue one is enough.</span></button>
+    <button class="fc" type="button"><span class="q">Why is <code>onMessage</code> outside the lock?</span><span class="a">It is user code and can be slow. Inside the lock it blocks publishers and all other subscribers of the topic.</span></button>
+    <button class="fc" type="button"><span class="q">Reset to 0 while message 0 is in flight. What happens?</span><span class="a"><code>seek</code> sets offset 0 and epoch + 1. The late commit has the old epoch and is refused. Message 0 is delivered again. A plain CAS loses this reset.</span></button>
+    <button class="fc" type="button"><span class="q">At-least-once or at-most-once?</span><span class="a">At-least-once: commit after the callback. Commit before it = at-most-once. For “exactly once”, add an idempotent subscriber.</span></button>
+    <button class="fc" type="button"><span class="q">Why is a fixed thread pool wrong here?</span><span class="a">Each worker keeps its thread. With 10 threads, subscription 11 never starts.</span></button>
+    <button class="fc" type="button"><span class="q">How does shutdown avoid losing accepted messages?</span><span class="a">Close each topic under its lock: no new append. <code>poll</code> returns null only when the backlog is empty. After the timeout, <code>shutdownNow()</code> interrupts the rest.</span></button>
+    <button class="fc" type="button"><span class="q">One topic is too hot. What next?</span><span class="a">Partition it by key. Each partition is a <code>Topic</code> with its own lock. Order holds per key. A consumer group shares the partitions.</span></button>
+  </div>
+</div>
+<footer class="prose">Notes for revision. Code in <code>src/main/java/org/nailyourinterview/lld/pub_sub</code>. Ideas from <a href="https://github.com/anomaly2104/low-level-design-messaging-queue-pub-sub" target="_blank" rel="noopener">Udit Agarwal</a> (<a href="https://youtu.be/4BEzgPlLKTo" target="_blank" rel="noopener">video</a>) and <a href="https://github.com/aryan-0077/CWA-LowLevelDesignCode/tree/main/10_LLD_Concurrency_Interview_Problems/02_Design_Pub_Sub_Model_Kafka" target="_blank" rel="noopener">CodeWithAryan</a>. Layout inspired by the AlgoMaster LLD format.</footer>
+</section>
+
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-java.min.js"></script>
+<script>
+(function(){
+/* ---------- theme ---------- */
+const root = document.documentElement;
+try { const t = localStorage.getItem('sl-theme'); if (t) root.dataset.theme = t; } catch(e){}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('sl-theme', root.dataset.theme); } catch(e){}
+});
+
+/* ---------- toc, scrollspy, progress ---------- */
+document.getElementById('mtoc').innerHTML = document.getElementById('toc').innerHTML.replace(/<h4>.*?<\/h4>/,'');
+const links = [...document.querySelectorAll('#toc a')];
+const obs = new IntersectionObserver(es => {
+  es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id)); });
+}, { rootMargin: '-30% 0px -65% 0px' });
+document.querySelectorAll('main section').forEach(s => obs.observe(s));
+const bar = document.getElementById('progress');
+addEventListener('scroll', () => {
+  const h = document.documentElement.scrollHeight - innerHeight;
+  bar.style.width = (h > 0 ? scrollY / h * 100 : 0) + '%';
+}, { passive: true });
+
+/* ---------- copy buttons ---------- */
+document.querySelectorAll('.code .copy').forEach(b => b.addEventListener('click', () => {
+  const txt = b.closest('.code').querySelector('code').innerText;
+  navigator.clipboard && navigator.clipboard.writeText(txt).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1200); });
+}));
+
+/* ---------- SVG diagram engine (miro-style) ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const FONT = "Inter, 'Segoe UI', Arial, sans-serif";
+const MONO = "'JetBrains Mono', Consolas, 'Courier New', monospace";
+function el(tag, attrs, parent){ const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; }
+function txt(parent, x, y, s, attrs){ const t = el('text', Object.assign({x, y, style: 'font-variant-ligatures:none'}, attrs || {}), parent); t.textContent = s; return t; }
+
+function setupCanvas(svg){
+  const defs = el('defs', {}, svg);
+  const pat = el('pattern', {id: svg.id + '-dots', width: 22, height: 22, patternUnits: 'userSpaceOnUse'}, defs);
+  el('circle', {cx: 2, cy: 2, r: 1.2, fill: '#d5d9e0'}, pat);
+  const f = el('filter', {id: svg.id + '-sh', x: '-10%', y: '-10%', width: '130%', height: '140%'}, defs);
+  el('feDropShadow', {dx: 0, dy: 3, stdDeviation: 4, 'flood-color': '#1f2a44', 'flood-opacity': .14}, f);
+  const vb = svg.viewBox.baseVal;
+  el('rect', {x: 0, y: 0, width: vb.width, height: vb.height, fill: '#fbfbfc'}, svg);
+  el('rect', {x: 0, y: 0, width: vb.width, height: vb.height, fill: `url(#${svg.id}-dots)`}, svg);
+  return { edges: el('g', {}, svg), nodes: el('g', {}, svg), deco: el('g', {}, svg), labels: el('g', {}, svg) };
+}
+
+const PALETTE = {
+  yellow: ['#FFF6C7', '#FFD43B', '#8a6d00'],
+  blue:   ['#E3EEFF', '#7DAEF8', '#1d4f99'],
+  sky:    ['#EAF4FF', '#A8CCFB', '#1d4f99'],
+  green:  ['#E2F7E7', '#69C985', '#1b6b34'],
+  purple: ['#EFE7FF', '#A98BF5', '#4b2ea3'],
+  orange: ['#FFEADB', '#FFA463', '#8a3b00'],
+  red:    ['#FFE3E3', '#F27474', '#8f1d1d'],
+  teal:   ['#DBF7EF', '#45C9A4', '#0d6650'],
+  pink:   ['#FDE6F4', '#EA82C0', '#8a1e5c'],
+  gray:   ['#EFF1F4', '#A9B1BD', '#3d4450']
+};
+
+function classBox(g, svgId, b){
+  const [body, head, ink] = PALETTE[b.c];
+  const LH = 17, PAD = 8, headH = b.st ? 48 : 34;
+  const fH = b.f.length ? b.f.length * LH + PAD * 2 : 0;
+  const mH = b.m.length ? b.m.length * LH + PAD * 2 : 0;
+  const h = headH + fH + mH;
+  const grp = el('g', {transform: `translate(${b.x},${b.y})`, filter: `url(#${svgId}-sh)`}, g);
+  el('rect', {width: b.w, height: h, rx: 12, fill: body, stroke: head, 'stroke-width': 1.5}, grp);
+  el('path', {d: `M0 12 A12 12 0 0 1 12 0 H${b.w - 12} A12 12 0 0 1 ${b.w} 12 V${headH} H0 Z`, fill: head}, grp);
+  if (b.st) txt(grp, b.w / 2, 18, b.st, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 11.5, 'font-style': 'italic', fill: '#1f2328', opacity: .75});
+  txt(grp, b.w / 2, b.st ? 38 : 23, b.name, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 16, 'font-weight': 800, fill: '#1f2328', 'font-style': b.abs ? 'italic' : 'normal'});
+  let y = headH;
+  if (b.f.length){
+    b.f.forEach((s, i) => txt(grp, 12, y + PAD + LH * (i + 1) - 4, s, {'font-family': MONO, 'font-size': 12.5, fill: ink}));
+    y += fH;
+    if (b.m.length) el('line', {x1: 0, y1: y, x2: b.w, y2: y, stroke: head, 'stroke-width': 1}, grp);
+  }
+  b.m.forEach((s, i) => txt(grp, 12, y + PAD + LH * (i + 1) - 4, s, {'font-family': MONO, 'font-size': 12.5, fill: '#1f2328'}));
+  b.h = h;
+}
+
+function roundedPath(pts, r){
+  if (pts.length < 3) return `M${pts[0][0]} ${pts[0][1]} L${pts[1][0]} ${pts[1][1]}`;
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++){
+    const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
+    const l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    const ax = cx - (cx - px) / l1 * rr, ay = cy - (cy - py) / l1 * rr;
+    const bx = cx + (nx - cx) / l2 * rr, by = cy + (ny - cy) / l2 * rr;
+    d += ` L${ax} ${ay} Q${cx} ${cy} ${bx} ${by}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L${last[0]} ${last[1]}`;
+}
+function unit(a, b){ const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
+
+function edge(L, e){
+  const color = e.color || '#4a5263';
+  const dashed = e.kind === 'dep';
+  el('path', {d: roundedPath(e.p, 14), fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-dasharray': dashed ? '6 5' : 'none', 'stroke-linecap': 'round'}, L.edges);
+  const p0 = e.p[0], p1 = e.p[1], pn = e.p[e.p.length - 1], pm = e.p[e.p.length - 2];
+  if (e.kind === 'comp' || e.kind === 'agg'){
+    const [ux, uy] = unit(p0, p1), vx = -uy, vy = ux;
+    const pt = (a, b) => `${p0[0] + ux * a + vx * b},${p0[1] + uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(9, 6), pt(18, 0), pt(9, -6)].join(' '), fill: e.kind === 'comp' ? color : '#ffffff', stroke: color, 'stroke-width': 1.6}, L.deco);
+  }
+  if (e.kind === 'inh'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(16, 9), pt(16, -9)].join(' '), fill: '#ffffff', stroke: color, 'stroke-width': 1.6}, L.deco);
+  }
+  if (e.kind === 'dep' || e.kind === 'assoc'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polyline', {points: [pt(12, 7), pt(0, 0), pt(12, -7)].join(' '), fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, L.deco);
+  }
+  if (e.kind === 'flow'){
+    const [ux, uy] = unit(pm, pn), vx = -uy, vy = ux;
+    const pt = (a, b) => `${pn[0] - ux * a + vx * b},${pn[1] - uy * a + vy * b}`;
+    el('polygon', {points: [pt(0, 0), pt(12, 6), pt(12, -6)].join(' '), fill: color}, L.deco);
+  }
+  if (e.kind === 'merge') el('circle', {cx: pn[0], cy: pn[1], r: 4, fill: color}, L.deco);
+  if (e.label) label(L, e.label[0], e.label[1], e.label[2], e.labelColor, e.labelSize);
+}
+function label(L, x, y, s, color, size){
+  const t = txt(L.labels, x, y + (size ? size / 3 : 4), s, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': size || 12, 'font-weight': 600, fill: color || '#3d4450'});
+  const bb = t.getBBox();
+  const r = el('rect', {x: bb.x - 7, y: bb.y - 3, width: bb.width + 14, height: bb.height + 6, rx: 9, fill: '#ffffff', stroke: '#d9dde4'});
+  L.labels.insertBefore(r, t);
+}
+function sticky(L, svgId, x, y, w, h, color, title, lines, rot, fs){
+  fs = fs || 13;
+  const g = el('g', {transform: `translate(${x},${y}) rotate(${rot || 0})`, filter: `url(#${svgId}-sh)`}, L.nodes);
+  el('rect', {width: w, height: h, rx: 4, fill: color}, g);
+  txt(g, 14, 12 + fs + 1, title, {'font-family': FONT, 'font-size': fs + 1, 'font-weight': 800, fill: '#1f2328'});
+  lines.forEach((s, i) => txt(g, 14, 24 + fs * 2 + i * fs * 1.45, s, {'font-family': FONT, 'font-size': fs, fill: '#2f3540'}));
+  return g;
+}
+
+
+/* ---------- class diagram ---------- */
+(function(){
+  const svg = document.getElementById('classSvg');
+  const L = setupCanvas(svg);
+  txt(L.labels, 40, 34, 'Pub-Sub — Class Diagram', {'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+  const boxes = [
+    {name: 'Publisher', x: 40, y: 60, w: 250, c: 'blue', f: ['- id: String', '- broker: Broker'], m: ['+ publish(topic, payload): int']},
+    {name: 'Broker', st: '«service · facade»', x: 380, y: 60, w: 420, c: 'yellow', f: ['- topics: Map<String, Topic>', '- workers: ExecutorService', '- retryPolicy: RetryPolicy', '- deadLetters: DeadLetterQueue', '- running: volatile boolean'], m: ['+ createTopic(name)', '+ publish(topic, message): int', '+ subscribe(topic, subscriber, startFrom)', '+ unsubscribe(topic, subscriberId)', '+ resetOffset(topic, subscriberId, offset)', '+ lag(topic, subscriberId): int', '+ deadLetters(): List<DeadLetter>', '+ shutdown(timeoutMillis): boolean']},
+    {name: 'SubscriptionWorker', st: '«Runnable»', x: 900, y: 60, w: 330, c: 'orange', f: ['- topic: Topic', '- subscription: Subscription', '- retryPolicy: RetryPolicy', '- deadLetters: DeadLetterQueue'], m: ['+ run()', '- deliver(delivery)   // no lock']},
+    {name: 'RetryPolicy', st: '«interface»', abs: true, x: 1320, y: 60, w: 340, c: 'pink', f: [], m: ['+ shouldRetry(attempt): boolean', '+ delayMillis(attempt): long']},
+    {name: 'FixedDelayRetry', x: 1290, y: 235, w: 180, c: 'pink', f: ['- maxAttempts: int', '- delayMillis: long'], m: []},
+    {name: 'ExponentialBackoffRetry', x: 1500, y: 235, w: 225, c: 'pink', f: ['- maxAttempts: int', '- baseMillis: long', '- capMillis: long'], m: []},
+    {name: 'DeadLetterQueue', x: 1240, y: 370, w: 240, c: 'red', f: ['- letters: Queue<…>'], m: ['+ add(letter)', '+ snapshot(): List']},
+    {name: 'DeadLetter', x: 1570, y: 375, w: 155, c: 'red', f: ['- subscriberId', '- delivery', '- error'], m: []},
+    {name: 'Message', st: '«immutable»', x: 40, y: 480, w: 250, c: 'sky', f: ['- id: String', '- publisherId: String', '- payload: String'], m: []},
+    {name: 'StartFrom', st: '«enum»', x: 40, y: 670, w: 250, c: 'gray', f: ['EARLIEST', 'LATEST'], m: []},
+    {name: 'Topic', st: '«monitor»', x: 380, y: 480, w: 420, c: 'purple', f: ['- name: String', '- log: List<Message>', '- subscriptions: Map<String, Subscription>', '- closed: boolean', '- lock: ReentrantLock', '- changed: Condition'], m: ['+ append(message): int', '+ poll(subscription): Delivery   // waits', '+ commit(subscription, delivery): boolean', '+ subscribe(subscriber, startFrom)', '+ unsubscribe(subscriberId)', '+ seek(subscriberId, offset)', '+ lag(subscriberId): int', '+ close()']},
+    {name: 'Subscription', st: '«cursor»', x: 900, y: 480, w: 260, c: 'purple', f: ['- subscriber: Subscriber', '~ nextOffset: int', '~ epoch: int', '~ closed: boolean'], m: []},
+    {name: 'Delivery', st: '«immutable»', x: 900, y: 680, w: 260, c: 'sky', f: ['- topicName: String', '- offset: int', '- epoch: int', '- message: Message'], m: []},
+    {name: 'Subscriber', st: '«interface · observer»', abs: true, x: 1280, y: 520, w: 320, c: 'green', f: [], m: ['+ getId(): String', '+ onMessage(Delivery)  // may throw']},
+    {name: 'PrintSubscriber', x: 1280, y: 690, w: 320, c: 'green', f: ['- id: String', '- workMillis: long'], m: []}
+  ];
+  boxes.forEach(b => classBox(L.nodes, svg.id, b));
+  const E = [
+    {kind: 'assoc', p: [[290, 115], [380, 115]], label: [335, 97, 'uses']},
+    {kind: 'dep',  p: [[165, 177], [165, 480]], label: [165, 330, 'creates']},
+    {kind: 'comp', p: [[590, 361], [590, 480]], label: [590, 425, 'has many']},
+    {kind: 'dep',  p: [[800, 115], [900, 115]], label: [850, 97, 'creates']},
+    {kind: 'agg',  p: [[720, 60], [720, 42], [1490, 42], [1490, 60]], label: [1080, 42, 'has a']},
+    {kind: 'comp', p: [[770, 60], [770, 18], [1742, 18], [1742, 352], [1400, 352], [1400, 370]], label: [1440, 18, 'has a']},
+    {kind: 'agg',  p: [[1230, 115], [1320, 115]], label: [1275, 97, 'has a']},
+    {kind: 'agg',  p: [[900, 215], [850, 215], [850, 430], [730, 430], [730, 480]], label: [850, 310, 'has a']},
+    {kind: 'agg',  p: [[1030, 242], [1030, 480]], label: [1030, 345, 'has a']},
+    {kind: 'agg',  p: [[1190, 242], [1190, 428], [1240, 428]], label: [1190, 345, 'has a']},
+    {kind: 'comp', p: [[1480, 425], [1570, 425]], label: [1525, 407, 'has many']},
+    {kind: 'inh',  p: [[1380, 235], [1380, 158]], label: [1380, 205, 'is a']},
+    {kind: 'inh',  p: [[1600, 235], [1600, 158]], label: [1600, 205, 'is a']},
+    {kind: 'comp', p: [[380, 530], [290, 530]], label: [335, 512, 'has many']},
+    {kind: 'comp', p: [[800, 530], [900, 530]], label: [850, 512, 'has many']},
+    {kind: 'dep',  p: [[800, 740], [900, 740]], label: [850, 722, 'creates']},
+    {kind: 'dep',  p: [[380, 720], [290, 720]], label: [335, 702, 'uses']},
+    {kind: 'agg',  p: [[1160, 560], [1280, 560]], label: [1220, 542, 'has a']},
+    {kind: 'dep',  p: [[1280, 598], [1225, 598], [1225, 740], [1160, 740]], label: [1225, 670, 'uses']},
+    {kind: 'inh',  p: [[1440, 690], [1440, 618]], label: [1440, 658, 'is a']},
+    {kind: 'agg',  p: [[1030, 812], [1030, 848], [18, 848], [18, 530], [40, 530]], label: [590, 848, 'Delivery has a Message']}
+  ];
+  E.forEach(e => edge(L, e));
+
+  const lg = el('g', {transform: 'translate(1425,815)', filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+  el('rect', {width: 300, height: 246, rx: 12, fill: '#ffffff', stroke: '#dfe3ea'}, lg);
+  txt(lg, 16, 28, 'Legend', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#1f2328'});
+  const LL = {edges: lg, deco: lg, labels: lg};
+  const items = [['comp', 'Composition (owns, same lifetime)'], ['agg', 'Aggregation (has, lives outside)'], ['assoc', 'Association (knows about)'], ['dep', 'Dependency (uses / creates)'], ['inh', 'Inheritance (is-a)']];
+  items.forEach(([k, s], i) => {
+    const y = 60 + i * 36;
+    edge(LL, {kind: k, p: [[18, y], [72, y]]});
+    txt(lg, 86, y + 4, s, {'font-family': FONT, 'font-size': 12.5, fill: '#2f3540'});
+  });
+  txt(lg, 16, 234, '- private + public # protected ~ package', {'font-family': MONO, 'font-size': 11.5, fill: '#5b6471'});
+
+  sticky(L, svg.id, 60, 900, 400, 130, '#FFF3A3', '📜 Log + cursor', ['A read does not remove the message.', 'Each subscription is one int on the log.', 'Replay = move the int back.'], -1, 15);
+  sticky(L, svg.id, 520, 900, 410, 130, '#D3F5E1', '🔒 One lock per topic', ['It guards the log and all cursors.', 'Held for a moment in append, poll, commit.', 'Never held while onMessage runs.'], 1, 15);
+})();
+
+/* ---------- flowchart ---------- */
+(function(){
+  const svg = document.getElementById('flowSvg');
+  const L = setupCanvas(svg);
+  txt(L.labels, 30, 30, 'publish()  and  the worker loop', {'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+  function node(n){
+    const [body, head] = PALETTE[n.c];
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+    const x = n.x - n.w / 2, y = n.y - n.h / 2;
+    if (n.shape === 'dec') el('polygon', {points: n.x + ',' + y + ' ' + (x + n.w) + ',' + n.y + ' ' + n.x + ',' + (y + n.h) + ' ' + x + ',' + n.y, fill: body, stroke: head, 'stroke-width': 2}, g);
+    else el('rect', {x, y, width: n.w, height: n.h, rx: n.shape === 'term' ? n.h / 2 : 10, fill: body, stroke: head, 'stroke-width': 2}, g);
+    const lines = n.t.split('\n');
+    lines.forEach((s, i) => txt(g, n.x, n.y + 5 + (i - (lines.length - 1) / 2) * 18, s, {'text-anchor': 'middle', 'font-family': n.mono ? MONO : FONT, 'font-size': n.mono ? 13 : 14, 'font-weight': n.mono ? 500 : 700, fill: '#1f2328'}));
+  }
+  const R = '#cf222e', G = '#1a7f37';
+  const N = [
+    {x: 200, y: 80,  w: 270, h: 46, shape: 'term', c: 'purple', t: 'publish(topic, message)', mono: true},
+    {x: 200, y: 185, w: 270, h: 110, shape: 'dec', c: 'yellow', t: 'broker running,\ntopic exists ?', mono: true},
+    {x: 420, y: 185, w: 100, h: 50, c: 'red', t: 'throw'},
+    {x: 200, y: 290, w: 240, h: 46, c: 'blue', t: 'lock.lock()', mono: true},
+    {x: 200, y: 390, w: 220, h: 90, shape: 'dec', c: 'yellow', t: 'closed ?', mono: true},
+    {x: 420, y: 390, w: 100, h: 56, c: 'red', t: 'unlock\nthrow'},
+    {x: 200, y: 490, w: 270, h: 46, c: 'green', t: 'log.add(message)', mono: true},
+    {x: 200, y: 570, w: 270, h: 46, c: 'green', t: 'changed.signalAll()', mono: true},
+    {x: 200, y: 655, w: 270, h: 46, shape: 'term', c: 'green', t: 'unlock() · return offset', mono: true},
+    {x: 790, y: 80,  w: 260, h: 46, shape: 'term', c: 'purple', t: 'topic.poll(sub)', mono: true},
+    {x: 790, y: 150, w: 220, h: 42, c: 'blue', t: 'lock.lock()', mono: true},
+    {x: 790, y: 270, w: 290, h: 120, shape: 'dec', c: 'yellow', t: 'unsubscribed, or\nclosed + no backlog ?', mono: true},
+    {x: 570, y: 270, w: 110, h: 76, c: 'red', t: 'unlock\nreturn null\n(worker ends)'},
+    {x: 790, y: 415, w: 260, h: 110, shape: 'dec', c: 'yellow', t: 'nextOffset <\nlog.size() ?', mono: true},
+    {x: 1030, y: 415, w: 160, h: 60, c: 'blue', t: 'changed.await()\nfrees the lock', mono: true},
+    {x: 790, y: 530, w: 290, h: 56, c: 'blue', t: 'new Delivery(offset, epoch)\nunlock()', mono: true},
+    {x: 790, y: 630, w: 270, h: 60, c: 'orange', t: 'subscriber.onMessage(d)\nNO LOCK HELD', mono: true},
+    {x: 790, y: 740, w: 190, h: 86, shape: 'dec', c: 'yellow', t: 'threw ?', mono: true},
+    {x: 540, y: 740, w: 180, h: 96, shape: 'dec', c: 'yellow', t: 'retry left ?', mono: true},
+    {x: 540, y: 630, w: 150, h: 46, c: 'orange', t: 'sleep(backoff)', mono: true},
+    {x: 540, y: 865, w: 170, h: 50, c: 'red', t: 'dead letter'},
+    {x: 790, y: 865, w: 240, h: 100, shape: 'dec', c: 'yellow', t: 'commit (locked):\nsame epoch ?', mono: true},
+    {x: 1020, y: 865, w: 130, h: 56, c: 'gray', t: 'skip:\nthe seek wins'},
+    {x: 790, y: 980, w: 270, h: 46, c: 'green', t: 'nextOffset = offset + 1', mono: true}
+  ];
+  N.forEach(node);
+  sticky(L, svg.id, 40, 740, 340, 100, '#FFF3A3', '🚪 Short lock', ['Publish: add + signal, then out.', 'It never waits for a subscriber.'], -1, 14);
+  sticky(L, svg.id, 40, 870, 340, 120, '#D3F5E1', '🔁 while, not if', ['A wake-up is only a hint.', 'After await() the worker owns the lock', 'again and checks again.'], 1, 14);
+  const F = [
+    {kind: 'flow', p: [[200, 103], [200, 130]]},
+    {kind: 'flow', p: [[335, 185], [370, 185]], label: [352, 167, 'no'], labelColor: R},
+    {kind: 'flow', p: [[200, 240], [200, 267]]},
+    {kind: 'flow', p: [[200, 313], [200, 345]]},
+    {kind: 'flow', p: [[310, 390], [370, 390]], label: [340, 372, 'yes'], labelColor: R},
+    {kind: 'flow', p: [[200, 435], [200, 467]]},
+    {kind: 'flow', p: [[200, 513], [200, 547]]},
+    {kind: 'flow', p: [[200, 593], [200, 632]]},
+    {kind: 'flow', p: [[790, 103], [790, 129]]},
+    {kind: 'flow', p: [[790, 171], [790, 210]]},
+    {kind: 'flow', p: [[645, 270], [625, 270]], label: [652, 244, 'yes'], labelColor: R},
+    {kind: 'flow', p: [[790, 330], [790, 360]], label: [816, 344, 'no'], labelColor: G},
+    {kind: 'flow', p: [[920, 415], [950, 415]], label: [935, 397, 'no'], labelColor: '#8a3b00'},
+    {kind: 'merge', p: [[1030, 385], [1030, 190], [790, 190]], label: [1030, 290, 'woken: check again'], labelColor: '#5b5bd6'},
+    {kind: 'flow', p: [[790, 470], [790, 502]], label: [818, 486, 'yes'], labelColor: G},
+    {kind: 'flow', p: [[790, 558], [790, 600]]},
+    {kind: 'flow', p: [[790, 660], [790, 697]]},
+    {kind: 'flow', p: [[695, 740], [630, 740]], label: [662, 722, 'yes'], labelColor: R},
+    {kind: 'flow', p: [[540, 692], [540, 653]], label: [568, 673, 'yes'], labelColor: G},
+    {kind: 'flow', p: [[615, 630], [655, 630]]},
+    {kind: 'flow', p: [[540, 788], [540, 840]], label: [564, 813, 'no'], labelColor: R},
+    {kind: 'flow', p: [[625, 865], [670, 865]]},
+    {kind: 'flow', p: [[790, 783], [790, 815]], label: [816, 798, 'no'], labelColor: G},
+    {kind: 'flow', p: [[910, 865], [955, 865]], label: [932, 847, 'no'], labelColor: '#8a3b00'},
+    {kind: 'flow', p: [[790, 915], [790, 957]], label: [818, 936, 'yes'], labelColor: G},
+    {kind: 'merge', p: [[1085, 865], [1135, 865]]},
+    {kind: 'flow', p: [[925, 980], [1135, 980], [1135, 80], [920, 80]], label: [1135, 640, 'next'], labelColor: '#5b5bd6'}
+  ];
+  F.forEach(e => edge(L, e));
+})();
+
+/* ---------- thread timeline ---------- */
+(function(){
+  const svg = document.getElementById('seqSvg');
+  const L = setupCanvas(svg);
+  const X = {pub: 110, topic: 380, email: 650, bill: 880, admin: 1080};
+  [['pub', 'Publisher thread', 'blue'], ['topic', 'Topic (lock)', 'purple'], ['email', 'email worker', 'green'], ['bill', 'billing worker', 'orange'], ['admin', 'Admin thread', 'pink']].forEach(([k, s, col]) => {
+    const [body, head] = PALETTE[col];
+    el('line', {x1: X[k], y1: 64, x2: X[k], y2: 880, stroke: '#b6bdc9', 'stroke-width': 1.5, 'stroke-dasharray': '4 5'}, L.edges);
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+    el('rect', {x: X[k] - 84, y: 22, width: 168, height: 42, rx: 10, fill: body, stroke: head, 'stroke-width': 2}, g);
+    txt(g, X[k], 48, s, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 15, 'font-weight': 800, fill: '#1f2328'});
+  });
+  function bar(k, y1, y2, col, s, side){
+    const [body, head] = PALETTE[col];
+    el('rect', {x: X[k] - 9, y: y1, width: 18, height: y2 - y1, rx: 4, fill: body, stroke: head, 'stroke-width': 1.6}, L.nodes);
+    if (s) s.split('\n').forEach((t, i, a) => txt(L.labels, X[k] + (side === 'l' ? -16 : 16), (y1 + y2) / 2 + 5 + (i - (a.length - 1) / 2) * 17, t, {'text-anchor': side === 'l' ? 'end' : 'start', 'font-family': FONT, 'font-size': 13, 'font-weight': 600, fill: '#3d4450'}));
+  }
+  const lock = y => bar('topic', y - 9, y + 9, 'blue');
+  function call(a, b, y, s, dashed, color){
+    const d = X[b] > X[a] ? 1 : -1;
+    edge(L, {kind: dashed ? 'dep' : 'flow', p: [[X[a] + d * 9, y], [X[b] - d * 9, y]], color: color, label: [(X[a] + X[b]) / 2, y - 14, s], labelSize: 12});
+  }
+  call('email', 'topic', 110, 'poll()'); lock(110);
+  bar('email', 120, 232, 'gray', 'await: asleep,\nholds no lock');
+  edge(L, {kind: 'flow', p: [[X.bill - 9, 150], [X.topic + 9, 150]], label: [530, 136, 'poll()'], labelSize: 12}); lock(150);
+  bar('bill', 160, 262, 'gray', 'await');
+  call('pub', 'topic', 220, 'append(o1)'); lock(220);
+  call('topic', 'email', 246, 'signalAll()', true, '#5b5bd6');
+  edge(L, {kind: 'dep', p: [[X.topic + 9, 276], [X.bill - 9, 276]], color: '#5b5bd6', label: [530, 290, 'signalAll()'], labelSize: 12});
+  call('topic', 'pub', 276, 'offset 0 — returns now', true);
+  bar('email', 300, 350, 'green', 'onMessage(o1)', 'r');
+  bar('bill', 300, 660, 'orange', 'onMessage(o1)\nslow\nno lock held');
+  call('email', 'topic', 378, 'commit → next 1'); lock(378);
+  call('pub', 'topic', 450, 'append(o2)'); lock(450);
+  call('topic', 'pub', 486, 'offset 1 — not blocked', true);
+  call('topic', 'email', 468, 'signalAll()', true, '#5b5bd6');
+  bar('email', 492, 540, 'green', 'onMessage(o2)', 'r');
+  call('email', 'topic', 568, 'commit → next 2'); lock(568);
+  edge(L, {kind: 'flow', p: [[X.admin, 620], [X.topic + 9, 620]], color: '#8a1e5c', label: [530, 606, 'seek("billing", 0): epoch 0 → 1'], labelSize: 12}); lock(620);
+  edge(L, {kind: 'flow', p: [[X.bill - 9, 700], [X.topic + 9, 700]], color: '#cf222e', label: [630, 686, 'commit(offset 0, epoch 0)'], labelSize: 12}); lock(700);
+  edge(L, {kind: 'dep', p: [[X.topic + 9, 738], [X.bill - 9, 738]], color: '#cf222e', label: [630, 752, 'false — old epoch, cursor stays 0'], labelSize: 12});
+  edge(L, {kind: 'flow', p: [[X.bill - 9, 800], [X.topic + 9, 800]], label: [630, 786, 'poll() → o1 again, epoch 1'], labelSize: 12}); lock(800);
+  bar('bill', 815, 870, 'orange', 'onMessage(o1)');
+  sticky(L, svg.id, 20, 560, 250, 110, '#FFF3A3', '⚡ Publisher', ['Two appends, two short', 'locks. It waits for nobody.'], -1, 14);
+  sticky(L, svg.id, 20, 710, 250, 130, '#FFE3E3', '🧨 With a plain CAS', ['cursor is 0, expected 0', '→ set 1. The reset is lost.', '(ABA problem)'], 1, 14);
+})();
+
+/* ---------- interview flow ---------- */
+(function(){
+  const svg = document.getElementById('stepsSvg');
+  const L = setupCanvas(svg);
+  const X = 440, W = 260, H = 64;
+  const steps = [
+    {t: 'Understand the system', c: 'gray', y: 40, href: '#overview'},
+    {t: 'Requirement gathering', c: 'yellow', y: 170, href: '#requirements'},
+    {t: 'Core entities + breakdown', c: 'red', y: 320, href: '#entities'},
+    {t: 'Class diagram with flow', c: 'purple', y: 470, href: '#classes'},
+    {t: 'Working code', c: 'gray', y: 610, href: '#code'}
+  ];
+  steps.forEach((st, i) => {
+    const [body, head] = PALETTE[st.c];
+    const a = el('a', {href: st.href}, L.nodes);
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)', style: 'cursor:pointer'}, a);
+    el('rect', {x: X, y: st.y, width: W, height: H, rx: 10, fill: body, stroke: head, 'stroke-width': 2.5}, g);
+    txt(g, X + W / 2, st.y + H / 2 + 6, st.t, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 17, 'font-weight': 800, fill: '#1f2328'});
+    if (i) edge(L, {kind: 'flow', p: [[X + W / 2, steps[i - 1].y + H], [X + W / 2, st.y]], color: '#1f2328'});
+  });
+
+  // the 3 requirement buckets
+  const ry = 170 + H / 2;
+  sticky(L, svg.id, 790, 20, 380, 110, '#FFF3A3', '① Extensibility (new features)', ['Partitions, consumer groups', 'Retention, bounded topic, filters', 'New retry rule → RetryPolicy class'], 0);
+  sticky(L, svg.id, 790, 150, 380, 110, '#D3F5E1', '② Dynamic (user input)', ['Topics and subscribers at runtime', 'EARLIEST / LATEST, reset offset', 'Validate inside the lock'], 0);
+  sticky(L, svg.id, 790, 280, 380, 110, '#FFE3E3', '③ High traffic (concurrency)', ['The core of the question', 'One lock + condition per topic', 'User code runs with no lock'], 0);
+  [75, 205, 335].forEach(y => edge(L, {kind: 'dep', p: [[X + W, ry], [745, ry], [745, y], [790, y]]}));
+
+  // side notes per step
+  sticky(L, svg.id, 40, 22, 340, 100, '#E3EEFF', 'Picture a log', ['Publishers append at the end', 'Each subscriber has a cursor'], 0);
+  edge(L, {kind: 'dep', p: [[X, 72], [380, 72]]});
+  sticky(L, svg.id, 40, 290, 340, 120, '#EFE7FF', 'Nouns → classes', ['Broker, Topic, Message', 'Subscription (cursor), Worker', 'Subscriber, RetryPolicy, DeadLetter'], 0);
+  edge(L, {kind: 'dep', p: [[X, 352], [380, 352]]});
+  sticky(L, svg.id, 790, 455, 380, 92, '#EFF1F4', 'Relationships + flow', ['has many → Topic has many Subscriptions', 'creates → Broker creates a Worker'], 0);
+  edge(L, {kind: 'dep', p: [[X + W, 502], [790, 502]]});
+  sticky(L, svg.id, 790, 595, 380, 92, '#EFF1F4', 'Build bottom-up', ['Message, Subscription → Topic', '→ Worker + Retry → Broker → Main'], 0);
+  edge(L, {kind: 'dep', p: [[X + W, 642], [790, 642]]});
+
+  // which round covers which steps
+  txt(L.labels, 40, 560, 'LLD round', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#5b5bd6'});
+  txt(L.labels, 40, 582, 'Requirements → Entities → Class diagram', {'font-family': FONT, 'font-size': 13, fill: '#2f3540'});
+  txt(L.labels, 40, 620, 'Machine coding round', {'font-family': FONT, 'font-size': 14, 'font-weight': 800, fill: '#e8590c'});
+  txt(L.labels, 40, 642, 'Entities → Working code', {'font-family': FONT, 'font-size': 13, fill: '#2f3540'});
+})();
+
+/* ---------- revision diagram ---------- */
+(function(){
+  const svg = document.getElementById('revSvg');
+  const L = setupCanvas(svg);
+  const FLOW = '#5b5bd6', STRUCT = '#9aa3b2';
+  function box(x, y, w, h, c, name, sub){
+    const [body, head] = PALETTE[c];
+    const g = el('g', {filter: 'url(#' + svg.id + '-sh)'}, L.nodes);
+    el('rect', {x, y, width: w, height: h, rx: 12, fill: body, stroke: head, 'stroke-width': 2.5}, g);
+    txt(g, x + w / 2, y + h / 2 - 4, name, {'text-anchor': 'middle', 'font-family': FONT, 'font-size': 20, 'font-weight': 800, fill: '#1f2328'});
+    txt(g, x + w / 2, y + h / 2 + 20, sub, {'text-anchor': 'middle', 'font-family': MONO, 'font-size': 14, fill: '#3d4450'});
+  }
+  box(20, 30, 200, 72, 'blue', 'Publisher', 'publish("o1")');
+  box(360, 30, 240, 72, 'yellow', 'Broker', 'topics · pool');
+  box(20, 210, 200, 130, 'purple', 'Subscription', 'nextOffset · epoch');
+  box(360, 210, 240, 130, 'purple', 'Topic', 'log · lock · condition');
+  box(760, 210, 220, 130, 'orange', 'Worker', '1 per subscription');
+  box(760, 420, 220, 72, 'green', 'Subscriber', 'user code');
+  [
+    {kind: 'comp', p: [[540, 102], [540, 210]]},
+    {kind: 'comp', p: [[360, 275], [220, 275]]},
+    {kind: 'dep', p: [[600, 66], [870, 66], [870, 210]]}
+  ].forEach(e => edge(L, Object.assign({color: STRUCT}, e)));
+  [
+    {p: [[220, 66], [360, 66]], label: [290, 66, '1 · publish()']},
+    {p: [[430, 102], [430, 210]], label: [430, 152, '2 · append()']},
+    {p: [[600, 235], [760, 235]], label: [680, 235, '3 · signalAll()']},
+    {p: [[760, 275], [600, 275]], label: [680, 275, '4 · poll()']},
+    {p: [[870, 340], [870, 420]], label: [870, 380, '5 · onMessage() no lock']},
+    {p: [[760, 315], [600, 315]], label: [680, 315, '6 · commit()']}
+  ].forEach(e => edge(L, {kind: 'flow', p: e.p, color: FLOW, label: e.label, labelColor: FLOW, labelSize: 13}));
+  sticky(L, svg.id, 30, 385, 320, 120, '#FFF3A3', '💡 Key idea', ['A read moves a cursor.', 'It does not remove the message.', 'Replay = move the cursor back.'], -1, 15);
+  sticky(L, svg.id, 390, 385, 320, 120, '#D3F5E1', '🔒 Lock rule', ['2, 4 and 6 hold the topic lock.', '5 holds none.', 'Old epoch at 6 → refused.'], 1, 15);
+  const lg = el('g', {transform: 'translate(40,535)'}, L.labels);
+  el('line', {x1: 0, y1: 10, x2: 44, y2: 10, stroke: STRUCT, 'stroke-width': 2.5}, lg);
+  txt(lg, 54, 16, 'structure: has many / creates', {'font-family': FONT, 'font-size': 17, fill: '#3d4450'});
+  el('line', {x1: 0, y1: 42, x2: 44, y2: 42, stroke: FLOW, 'stroke-width': 2.5}, lg);
+  txt(lg, 54, 48, '1 → 6  calls for one message', {'font-family': FONT, 'font-size': 17, 'font-weight': 700, fill: FLOW});
+})();
+
+
+/* ---------- PNG export + fullscreen ---------- */
+document.querySelectorAll('[data-png]').forEach(b => b.addEventListener('click', () => {
+  const svg = document.getElementById(b.dataset.png);
+  const vb = svg.viewBox.baseVal, k = 2;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute('width', vb.width); clone.setAttribute('height', vb.height);
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = vb.width * k; c.height = vb.height * k;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fbfbfc'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = b.dataset.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
+  };
+  img.src = src;
+}));
+document.querySelectorAll('[data-fs]').forEach(b => b.addEventListener('click', () => {
+  const f = document.getElementById(b.dataset.fs);
+  if (document.fullscreenElement) document.exitFullscreen(); else f.requestFullscreen && f.requestFullscreen();
+}));
+
+/* ---------- pub-sub simulator (models Topic + SubscriptionWorker) ---------- */
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const TICK = 100, MAX = 3;
+  let S;
+  function init(){
+    S = {log: [], waiting: [], n: 0, holder: null, dead: 0, turn: 0, subs: [
+      {id: 'email', ms: 300, color: '#2f9e44'}, {id: 'billing', ms: 1500, color: '#e8590c'}, {id: 'audit', ms: 600, color: '#5b5bd6'}
+    ].map(s => Object.assign(s, {next: 0, epoch: 0, cur: null, left: 0, attempt: 1, on: true}))};
+    $('psEvents').innerHTML = '';
+    ev('ready: topic "orders", 3 subscribers', 'broker.subscribe("orders", email, StartFrom.EARLIEST)');
+    render();
+  }
+  function ev(text, call){
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="fs-c">' + esc(text) + '</span>' + (call ? '<span class="call">' + esc(call) + '</span>' : '');
+    const box = $('psEvents'); box.prepend(li);
+    while (box.children.length > 80) box.lastChild.remove();
+  }
+  function publish(poison){ S.waiting.push(poison ? 'poison' : 'o' + (++S.n)); flush(); render(); }
+  function flush(){
+    if (S.holder){ render(); return; }                       // bug mode: append waits for the lock
+    while (S.waiting.length){
+      const p = S.waiting.shift(); S.log.push(p);
+      ev('append ' + p + ' → offset ' + (S.log.length - 1), 'log.add(message); changed.signalAll();');
+    }
+  }
+  function finish(s){
+    const d = s.cur;
+    if (S.log[d.offset] === 'poison'){
+      if (s.attempt < MAX){ s.attempt++; s.left = s.ms; ev(s.id + ': poison failed, attempt ' + s.attempt + ' of ' + MAX, 'retryPolicy.shouldRetry(' + (s.attempt - 1) + ') → true'); return; }
+      S.dead++; ev(s.id + ': poison → dead letter', 'deadLetters.add(new DeadLetter(...))');
+    }
+    s.cur = null; s.attempt = 1;
+    if (S.holder === s.id) S.holder = null;
+    if (!s.on) return;
+    if (s.epoch !== d.epoch){ ev(s.id + ': commit refused, the reset wins', 'epoch ' + d.epoch + ' != ' + s.epoch + ' → false'); return; }
+    s.next = d.offset + 1;
+    ev(s.id + ': done [' + d.offset + '] ' + S.log[d.offset], 'topic.commit(...) → nextOffset = ' + s.next);
+  }
+  function tick(){
+    const bug = $('psBug').checked;
+    let changed = false;
+    S.subs.forEach(s => { if (s.cur){ changed = true; s.left -= TICK; if (s.left <= 0) finish(s); } });
+    if (S.waiting.length && !S.holder){ flush(); changed = true; }
+    for (let i = 0; i < S.subs.length; i++){
+      const s = S.subs[(S.turn + i) % S.subs.length];
+      if (!s.on || s.cur || s.next >= S.log.length) continue;
+      if (bug && (S.holder || S.subs.some(o => o.cur))) continue;
+      s.cur = {offset: s.next, epoch: s.epoch}; s.left = s.ms; s.attempt = 1; changed = true;
+      if (bug){ S.holder = s.id; S.turn = (S.turn + i + 1) % S.subs.length; }
+    }
+    if (changed) render();
+  }
+  function render(){
+    $('psInfo').textContent = S.log.length + ' messages' + (S.holder ? ' · lock: ' + S.holder : '');
+    const cells = S.log.map((p, i) => ({p, i})).concat([{p: 'next', i: S.log.length, end: true}]);
+    $('psLogCells').innerHTML = cells.map(c => '<div class="pcell' + (c.end ? ' end' : '') + (c.p === 'poison' ? ' bad' : '') + '"><b>' + esc(c.p) + '</b><i>' + (c.end ? '' : c.i) + '</i><span>'
+      + S.subs.filter(s => s.on && s.next === c.i).map(s => '<em style="background:' + s.color + '" title="' + s.id + '"></em>').join('') + '</span></div>').join('');
+    const box = $('psSubs');
+    S.subs.forEach((s, i) => {
+      let d = box.children[i];
+      if (!d){
+        d = document.createElement('div'); d.className = 'slot psub';
+        d.innerHTML = '<span class="dot"></span><span class="v"></span><span class="m"></span><span class="bar"><i></i></span><span class="acts"><button class="btn" type="button" data-a="reset">Reset to 0</button><button class="btn" type="button" data-a="sub"></button></span>';
+        d.querySelector('[data-a=reset]').addEventListener('click', () => seek(S.subs[i]));
+        d.querySelector('[data-a=sub]').addEventListener('click', () => toggle(S.subs[i]));
+        box.appendChild(d);
+      }
+      const lockWait = !s.cur && s.on && s.next < S.log.length && S.holder;
+      const st = !s.on ? 'unsubscribed' : s.cur ? (s.attempt > 1 ? 'retry ' + s.attempt + ' on ' : 'onMessage ') + S.log[s.cur.offset] : lockWait ? 'blocked on the lock' : s.next < S.log.length ? 'poll' : 'await';
+      d.querySelector('.dot').style.background = s.color;
+      d.querySelector('.v').textContent = s.id + ' · ' + st;
+      d.querySelector('.m').textContent = s.on ? 'offset ' + s.next + ' · lag ' + (S.log.length - s.next) : '';
+      d.querySelector('.bar i').style.cssText = 'background:' + s.color + ';width:' + (s.cur ? Math.round((1 - Math.max(0, s.left) / s.ms) * 100) : 0) + '%';
+      d.querySelector('[data-a=reset]').disabled = !s.on;
+      d.querySelector('[data-a=sub]').textContent = s.on ? 'Unsubscribe' : 'Subscribe (LATEST)';
+    });
+    $('psStats').innerHTML = '<span>log <b>' + S.log.length + '</b></span><span>publisher waits <b>' + S.waiting.length + '</b></span><span>dead letters <b>' + S.dead + '</b></span>';
+  }
+  function seek(s){ s.next = 0; s.epoch++; ev(s.id + ': reset to 0' + (s.cur ? ' (a message is in flight)' : ''), 'broker.resetOffset("orders", "' + s.id + '", 0)   // epoch ' + s.epoch); render(); }
+  function toggle(s){
+    s.on = !s.on;
+    if (s.on){ s.next = S.log.length; s.epoch++; ev(s.id + ': subscribe from LATEST', 'nextOffset = log.size() = ' + s.next); }
+    else ev(s.id + ': unsubscribe', 'closed = true; changed.signalAll();');
+    render();
+  }
+  $('psPub').addEventListener('click', () => publish(false));
+  $('psPub5').addEventListener('click', () => { for (let i = 0; i < 5; i++) publish(false); });
+  $('psPoison').addEventListener('click', () => publish(true));
+  $('psReset').addEventListener('click', init);
+  $('psBug').addEventListener('change', e => { S.holder = null; ev(e.target.checked ? 'bug ON: one lock held during onMessage' : 'bug OFF'); render(); });
+  init();
+  setInterval(tick, TICK);
+})();
+
+
+/* ---------- code explorer ---------- */
+(function(){
+  const data = JSON.parse(document.getElementById('repoFiles').textContent);
+  const byPath = {}; data.files.forEach(f => byPath[f.path] = f);
+  const MAIN = data.main || 'Main.java';
+  const tree = document.getElementById('ideTree'), tabsEl = document.getElementById('ideTabs');
+  const codeEl = document.getElementById('ideCode'), gut = document.getElementById('ideGutter');
+  const title = document.getElementById('ideTitle'), badge = document.getElementById('ideBadge');
+  document.getElementById('ideCnt').textContent = data.files.length;
+  let open = [], current = null;
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+  // build folder tree
+  const root = {dirs: {}, files: []};
+  data.files.forEach(f => {
+    const parts = f.path.split('/'); let n = root;
+    parts.slice(0, -1).forEach(d => n = n.dirs[d] = n.dirs[d] || {dirs: {}, files: []});
+    n.files.push(f.path);
+  });
+  function render(node, parent){
+    Object.keys(node.dirs).sort().forEach(d => {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'ide-row open';
+      row.innerHTML = `<span class="car">▸</span>📁 ${d}`;
+      const kids = document.createElement('div'); kids.className = 'ide-kids';
+      row.addEventListener('click', () => { kids.hidden = !kids.hidden; row.classList.toggle('open', !kids.hidden); });
+      parent.append(row, kids); render(node.dirs[d], kids);
+    });
+    node.files.sort().forEach(p => {
+      const row = document.createElement('button'); row.type = 'button'; row.className = 'ide-row'; row.dataset.path = p;
+      row.innerHTML = `<span class="car"></span>☕ ${p.split('/').pop()}` + (p === MAIN ? '<span class="mb">MAIN</span>' : '');
+      row.title = p;
+      row.addEventListener('click', () => show(p));
+      parent.appendChild(row);
+    });
+  }
+  render(root, tree);
+
+  function show(p){
+    if (!open.includes(p)) open.push(p);
+    current = p;
+    const f = byPath[p], code = f.code.replace(/\n$/, '');
+    codeEl.innerHTML = window.Prism ? Prism.highlight(code, Prism.languages.java, 'java') : esc(code);
+    gut.textContent = code.split('\n').map((_, i) => i + 1).join('\n');
+    document.getElementById('ideScroll').scrollTop = 0;
+    title.textContent = p.split('/').pop(); badge.hidden = p !== MAIN;
+    tree.querySelectorAll('.ide-row[data-path]').forEach(r => r.classList.toggle('on', r.dataset.path === p));
+    tabsEl.innerHTML = '';
+    open.forEach(q => {
+      const t = document.createElement('button'); t.type = 'button'; t.className = 'ide-tab' + (q === p ? ' on' : '');
+      t.innerHTML = `☕ ${q.split('/').pop()} <span class="x" title="Close">✕</span>`;
+      t.addEventListener('click', e => {
+        if (e.target.classList.contains('x')){
+          open = open.filter(x => x !== q);
+          if (!open.length) open = [MAIN];
+          show(q === current ? open[open.length - 1] : current);
+        } else show(q);
+      });
+      tabsEl.appendChild(t);
+    });
+  }
+  show(MAIN);
+
+  document.getElementById('ideCopy').addEventListener('click', e => {
+    navigator.clipboard && navigator.clipboard.writeText(byPath[current].code).then(() => { e.target.textContent = '✓'; setTimeout(() => e.target.textContent = '⧉', 1200); });
+  });
+  document.getElementById('ideFs').addEventListener('click', () => {
+    const ide = document.getElementById('ide');
+    if (document.fullscreenElement) document.exitFullscreen(); else ide.requestFullscreen && ide.requestFullscreen();
+  });
+  const outBox = document.getElementById('ideOut'), outPre = document.getElementById('ideOutPre'), outTab = document.getElementById('ideOutTab');
+  function toggleOut(force){ outBox.hidden = force === undefined ? !outBox.hidden : !force; outTab.classList.toggle('on', !outBox.hidden); }
+  outTab.addEventListener('click', () => { if (!outPre.textContent) outPre.textContent = data.output; toggleOut(); });
+  let timer = null;
+  document.getElementById('ideRun').addEventListener('click', () => {
+    clearInterval(timer); toggleOut(true);
+    const lines = data.output.split('\n'); let i = 0; outPre.textContent = '';
+    timer = setInterval(() => {
+      outPre.textContent += lines.slice(i, i + 12).join('\n') + '\n'; i += 12;
+      outPre.scrollTop = outPre.scrollHeight;
+      if (i >= lines.length) clearInterval(timer);
+    }, 30);
+  });
+})();
+
+/* ---------- flip cards ---------- */
+const fcs = [...document.querySelectorAll('.fc')];
+fcs.forEach(c => c.addEventListener('click', () => c.classList.toggle('open')));
+document.getElementById('fcAll').addEventListener('click', e => {
+  const show = fcs.some(c => !c.classList.contains('open'));
+  fcs.forEach(c => c.classList.toggle('open', show));
+  e.target.textContent = show ? 'Hide all answers' : 'Show all answers';
+});
+
+})();
+</script>
+<script src="problems.js"></script>
+<script src="site.js"></script>
+</body>
+</html>
